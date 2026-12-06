@@ -469,8 +469,8 @@ kbd.b { border-color: var(--vermilion); color: var(--vermilion); }
   flex-direction: column;
   gap: 6px;
 }
-.eye-pip.is-live { border-color: var(--sage); }
-.eye-pip.is-mouth-open { border-color: var(--vermilion); }
+.eye-pip.is-live { border-color: var(--stone); }
+.eye-pip.is-mouth-open { border-color: var(--sage); }
 .eye-pip-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
 .eye-pip-title { font-family: var(--mono); font-size: 9px; letter-spacing: 0.14em; color: var(--stone); }
 .eye-pip-recenter {
@@ -507,8 +507,9 @@ kbd.b { border-color: var(--vermilion); color: var(--vermilion); }
 .meter span { position: relative; height: 5px; background: var(--slab-2); overflow: hidden; }
 .meter i { display: block; height: 100%; transform-origin: left; transform: scaleX(0); transition: transform 0.06s linear; }
 .meter-tick { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--chalk); opacity: 0.9; pointer-events: none; }
-.meter-mouth i { background: var(--vermilion); }
+.meter-mouth i { background: var(--sage); }
 .meter-wink i { background: var(--amber); }
+.meter-left i { background: var(--stone); }
 .eye-pip-foot { font-family: var(--mono); font-size: 9px; letter-spacing: 0.06em; color: var(--stone); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .banner {

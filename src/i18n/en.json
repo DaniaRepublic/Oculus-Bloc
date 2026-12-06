@@ -1,6 +1,6 @@
 {
   "game.title": "OCULUS BLOC",
-  "game.tagline": "Walk where you look. Open your mouth to halt and observe. Wink your right eye to teach brutalist robots what objects are, where they belong, and what sequences unseal each level.",
+  "game.tagline": "Open your mouth to walk forward. Close your mouth to stand still and turn your head to look around. Wink your right eye to teach brutalist robots what objects are, where they belong, and what sequences unseal each level.",
   "boot.loading": "INITIALIZING OCULAR CONDUITS",
   "menu.play": "ENTER THE BLOC",
   "menu.enableEye": "ENABLE EYE TRACKING",
@@ -14,8 +14,8 @@
   "menu.best": "FASTEST {time}",
   "prompt.select": "SELECT",
   "prompt.back": "BACK",
-  "hud.walking": "MOUTH CLOSED — WALKING",
-  "hud.halted": "MOUTH OPEN — HALTED / OBSERVING",
+  "hud.walking": "MOUTH OPEN — WALKING",
+  "hud.halted": "MOUTH CLOSED — STANDING / OBSERVING",
   "hud.calibrating": "LOOK AT CENTER — CALIBRATING...",
   "hud.standby": "MANUAL CONTROL — [V] CAMERA / [G] GAZE SIM",
   "hud.puzzles": "LEVELS",
@@ -73,7 +73,7 @@
   "leaderboard.score": "RATING",
   "leaderboard.time": "TIME",
   "touch.wink": "WINK",
-  "touch.halt": "HALT",
+  "touch.halt": "WALK",
   "touch.pause": "Pause",
   "credits.fonts": "Audio: Mirelo Studio  |  Fonts: ManusCC0 (CC0 1.0)"
 }

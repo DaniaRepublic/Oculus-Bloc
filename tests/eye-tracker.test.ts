@@ -13,10 +13,10 @@ const PARAMS: EyeSignalParams = {
   mouthOpenThreshold: 0.24,
   mouthCloseThreshold: 0.14,
   winkThreshold: 0.2,
-  otherEyeMax: 0.45,
-  winkMinSeparation: 0.08,
-  winkHoldSeconds: 0.035,
-  winkCooldownSeconds: 0.42,
+  otherEyeMax: 0.65,
+  winkMinSeparation: 0.07,
+  winkHoldSeconds: 0.02,
+  winkCooldownSeconds: 0.38,
   headTurnAngleDeg: 25,
   turnHysteresisDeg: 2.5,
   swapEyes: false,
@@ -128,32 +128,37 @@ describe('Oculus Bloc — Head-Angle Turning (25 deg constant speed) & Sensitive
   it('detects soft/quick right-eye winks reliably at lowered threshold while rejecting two-eye blinks', () => {
     let st = createEyeSignalState()
     // Simultaneous two-eye blink must NEVER fire interact!
-    st = evaluateFaceSignals(st, { headYawDeg: 0, headPitchDeg: 0, mouthOpen: 0.04, leftEyeBlink: 0.65, rightEyeBlink: 0.68 }, 0.08, PARAMS)
+    st = evaluateFaceSignals(st, { headYawDeg: 0, headPitchDeg: 0, mouthOpen: 0.04, leftEyeBlink: 0.78, rightEyeBlink: 0.8 }, 0.08, PARAMS)
     expect(st.winkTriggered).toBe(false)
 
-    // Soft natural right-eye wink (right=0.26, slight left squint=0.14) fires crisply and freezes turn
-    st = evaluateFaceSignals(st, { headYawDeg: 32, headPitchDeg: 0, mouthOpen: 0.04, leftEyeBlink: 0.14, rightEyeBlink: 0.26 }, 0.05, PARAMS)
+    // Right-eye wink with strong sympathetic left-eye squint (right=0.65, left=0.40) fires crisply and freezes turn
+    st = evaluateFaceSignals(st, { headYawDeg: 32, headPitchDeg: 0, mouthOpen: 0.04, leftEyeBlink: 0.4, rightEyeBlink: 0.65 }, 0.03, PARAMS)
     expect(st.winkTriggered).toBe(true)
     expect(st.turnDirX).toBe(0)
 
     // Holding closed does not re-trigger
-    st = evaluateFaceSignals(st, { headYawDeg: 0, headPitchDeg: 0, mouthOpen: 0.04, leftEyeBlink: 0.14, rightEyeBlink: 0.26 }, 0.05, PARAMS)
+    st = evaluateFaceSignals(st, { headYawDeg: 0, headPitchDeg: 0, mouthOpen: 0.04, leftEyeBlink: 0.4, rightEyeBlink: 0.65 }, 0.03, PARAMS)
     expect(st.winkTriggered).toBe(false)
+
+    // Opening eye re-arms and next quick soft wink fires after cooldown
+    st = evaluateFaceSignals(st, { headYawDeg: 0, headPitchDeg: 0, mouthOpen: 0.04, leftEyeBlink: 0.05, rightEyeBlink: 0.06 }, 0.45, PARAMS)
+    st = evaluateFaceSignals(st, { headYawDeg: 0, headPitchDeg: 0, mouthOpen: 0.04, leftEyeBlink: 0.08, rightEyeBlink: 0.24 }, 0.03, PARAMS)
+    expect(st.winkTriggered).toBe(true)
   })
 
-  it('walks when mouth is closed and halts immediately when mouth opens with hysteresis', () => {
+  it('stands still when mouth is closed and walks forward when mouth is open with hysteresis', () => {
     let st = createEyeSignalState()
     st = evaluateFaceSignals(st, { headYawDeg: 0, headPitchDeg: 0, mouthOpen: 0.05, leftEyeBlink: 0.04, rightEyeBlink: 0.04 }, 0.05, PARAMS)
     expect(st.mouthOpen).toBe(false)
-    expect(st.walking).toBe(true)
+    expect(st.walking).toBe(false)
 
     st = evaluateFaceSignals(st, { headYawDeg: 0, headPitchDeg: 0, mouthOpen: 0.32, leftEyeBlink: 0.04, rightEyeBlink: 0.04 }, 0.05, PARAMS)
     expect(st.mouthOpen).toBe(true)
-    expect(st.walking).toBe(false)
+    expect(st.walking).toBe(true)
 
     st = evaluateFaceSignals(st, { headYawDeg: 0, headPitchDeg: 0, mouthOpen: 0.08, leftEyeBlink: 0.04, rightEyeBlink: 0.04 }, 0.05, PARAMS)
     expect(st.mouthOpen).toBe(false)
-    expect(st.walking).toBe(true)
+    expect(st.walking).toBe(false)
   })
 
   it('respects swapEyes for left-eye wink preference', () => {

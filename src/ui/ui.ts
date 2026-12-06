@@ -173,12 +173,14 @@ export class Ui {
     if (eyeLive && !snap.eye.calibrated) {
       pill.dataset.state = 'standby'
       this.set('locoText', this.i18n.t('hud.calibrating'))
-    } else if (snap.mouthOpen) {
-      pill.dataset.state = 'halted'
-      this.set('locoText', this.i18n.t('hud.halted'))
     } else if (eyeLive || snap.gazeSimMode) {
-      pill.dataset.state = 'walking'
-      this.set('locoText', this.i18n.t('hud.walking'))
+      if (snap.mouthOpen) {
+        pill.dataset.state = 'walking'
+        this.set('locoText', this.i18n.t('hud.walking'))
+      } else {
+        pill.dataset.state = 'halted'
+        this.set('locoText', this.i18n.t('hud.halted'))
+      }
     } else {
       pill.dataset.state = 'standby'
       this.set('locoText', this.i18n.t('hud.standby'))
@@ -188,7 +190,7 @@ export class Ui {
     const targetBox = this.q<HTMLElement>('.reticle-target')
     ret.classList.toggle('has-target', Boolean(snap.target))
     ret.classList.toggle('is-ready', Boolean(snap.target?.readyToWink))
-    ret.classList.toggle('is-halted', snap.mouthOpen)
+    ret.classList.toggle('is-halted', (eyeLive || snap.gazeSimMode) && !snap.mouthOpen)
     ret.classList.toggle('is-teaching', Boolean(snap.run.activeTeachingRobot))
 
     const ring = this.root.querySelector<SVGCircleElement>('.reticle-arc')
@@ -215,6 +217,7 @@ export class Ui {
     this.set('eyeStatus', snap.eye.statusText)
     this.q<HTMLElement>('.meter-mouth i').style.transform = `scaleX(${Math.min(1, snap.eye.mouthScore * 1.8)})`
     this.q<HTMLElement>('.meter-wink i').style.transform = `scaleX(${Math.min(1, snap.eye.rightBlink)})`
+    this.q<HTMLElement>('.meter-left i').style.transform = `scaleX(${Math.min(1, snap.eye.leftBlink)})`
     const winkTick = this.root.querySelector<HTMLElement>('.meter-wink .meter-tick')
     if (winkTick) winkTick.style.left = `${Math.min(100, Math.max(0, CONFIG.eye.winkThreshold * 100))}%`
 
@@ -544,8 +547,8 @@ export class Ui {
     <h1 class="logo-text" data-i18n="game.title"></h1>
     <p class="tagline" data-i18n="game.tagline"></p>
     <div class="title-controls-strip">
-      <div><b>LOOK + CLOSED MOUTH</b><span>Walk forward</span></div>
-      <div><b>OPEN MOUTH / SPACE</b><span>Stop &amp; look around</span></div>
+      <div><b>OPEN MOUTH / SPACE</b><span>Walk forward</span></div>
+      <div><b>CLOSE MOUTH</b><span>Stand still &amp; turn head</span></div>
       <div><b>WINK RIGHT EYE / E</b><span>Teach robots &amp; interact</span></div>
     </div>
     <nav class="menu">
@@ -620,12 +623,13 @@ export class Ui {
       <canvas class="eye-pip-canvas" width="168" height="108"></canvas>
       <div class="eye-pip-standby">
         <span>[V] ENABLE WEBCAM</span>
-        <small>[G] GAZE SIM · [SPACE] HALT · [E] WINK</small>
+        <small>[G] GAZE SIM · [SPACE] WALK · [E] WINK</small>
       </div>
     </div>
     <div class="eye-meters">
       <div class="meter meter-mouth"><label>MOUTH</label><span><i></i></span></div>
       <div class="meter meter-wink"><label>R-WINK</label><span><i></i><b class="meter-tick"></b></span></div>
+      <div class="meter meter-left"><label>L-EYE</label><span><i></i></span></div>
     </div>
     <div class="eye-pip-foot" data-slot="eyeStatus">Camera standby</div>
   </div>

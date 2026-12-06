@@ -54,7 +54,7 @@ export type EyeSignalState = {
 export function createEyeSignalState(): EyeSignalState {
   return {
     mouthOpen: false,
-    walking: true,
+    walking: false,
     winkHold: 0,
     winkCooldown: 0,
     winkFiredThisClose: false,
@@ -185,16 +185,9 @@ export function computeHeadAngles(
   const mouthOpen = Math.min(1, Math.max(jawOpen, (lipGap - 0.018) * 5.2))
 
   // 4. High-sensitivity eye closure for reliable winks: fuse blendshape + geometric Eye Aspect Ratio (EAR).
-  const eyeClosure = (c1: FacePoint, c2: FacePoint, top: FacePoint, bot: FacePoint, bs: number): number => {
-    const span = Math.max(0.008, Math.hypot(c2.x - c1.x, (c2.y - c1.y) * invAspect))
-    const open = Math.hypot(bot.x - top.x, (bot.y - top.y) * invAspect) / span
-    // Typical open eye EAR ~ 0.25-0.35; winking/squinting drops EAR below 0.23 toward 0.08.
-    const earBlink = Math.max(0, Math.min(1, (0.245 - open) / 0.14))
-    return Math.max(bs, earBlink)
-  }
-
-  const rightEyeBlink = eyeClosure(lm[33], lm[133], lm[159], lm[145], score('eyeBlinkRight'))
-  const leftEyeBlink = eyeClosure(lm[362], lm[263], lm[386], lm[374], score('eyeBlinkLeft'))
+  // 4. Pure MediaPipe neural eye-blink blendshapes (0.02-0.10 open, 0.35-0.90 closed; zero aspect/EAR bias).
+  const rightEyeBlink = Math.max(0, Math.min(1, score('eyeBlinkRight')))
+  const leftEyeBlink = Math.max(0, Math.min(1, score('eyeBlinkLeft')))
 
   return {
     yawDeg: invertX ? -rawYawDeg : rawYawDeg,
@@ -235,7 +228,8 @@ export function evaluateFaceSignals(
   } else {
     next.mouthOpen = next.mouthScore >= params.mouthOpenThreshold
   }
-  next.walking = !next.mouthOpen
+  // Flipped locomotion: mouth OPEN -> walk forward; mouth CLOSED -> stand still & observe.
+  next.walking = next.mouthOpen
 
   // Right-eye wink discrimination: low threshold + generous tolerance for natural slight squinting on the open eye.
   next.winkCooldown = Math.max(0, prev.winkCooldown - dt)
@@ -253,7 +247,7 @@ export function evaluateFaceSignals(
     }
   } else {
     next.winkHold = 0
-    if (rightEye < params.winkThreshold * 0.72) {
+    if (rightEye < params.winkThreshold * 0.85 || rightEye - leftEye < params.winkMinSeparation * 0.5) {
       next.winkFiredThisClose = false
     }
   }
@@ -544,10 +538,10 @@ export class EyeTracker {
             mouthOpenThreshold: CONFIG.eye.mouthOpenThreshold,
             mouthCloseThreshold: Math.max(0.05, CONFIG.eye.mouthOpenThreshold - 0.06),
             winkThreshold: winkThresh,
-            otherEyeMax: Math.min(0.75, Math.max(0.45, winkThresh + 0.24)),
-            winkMinSeparation: Math.max(0.06, winkThresh * 0.38),
-            winkHoldSeconds: 0.035,
-            winkCooldownSeconds: 0.42,
+            otherEyeMax: 0.65,
+            winkMinSeparation: Math.max(0.06, winkThresh * 0.35),
+            winkHoldSeconds: 0.01,
+            winkCooldownSeconds: 0.38,
             headTurnAngleDeg: CONFIG.eye.headTurnAngleDeg,
             turnHysteresisDeg: 2.5,
             swapEyes: this.swapEyes,
@@ -708,7 +702,7 @@ export class EyeTracker {
       dot(1, '#e6b450', 2.4)
       dot(468, this.winkFlash > 0.1 ? '#ff5a36' : '#d8dacd', 2.2)
       dot(473, '#d8dacd', 2.2)
-      const lipColor = this.state.mouthOpen ? '#ff5a36' : '#8ea67c'
+      const lipColor = this.state.mouthOpen ? '#8ea67c' : '#ff5a36'
       dot(13, lipColor, 2.0)
       dot(14, lipColor, 2.0)
     }
@@ -752,6 +746,16 @@ export class EyeTracker {
     ctx.font = 'bold 9px monospace'
     ctx.textAlign = 'left'
     ctx.fillText(`±${Math.round(CONFIG.eye.headTurnAngleDeg)}°`, 8, 13)
+
+    // Bold WINK! flash pill in top-right whenever a wink interaction triggers
+    if (this.winkFlash > 0.08) {
+      ctx.fillStyle = '#ff5a36'
+      ctx.fillRect(w - 46, 4, 42, 14)
+      ctx.fillStyle = '#0f110e'
+      ctx.font = 'bold 9px monospace'
+      ctx.textAlign = 'center'
+      ctx.fillText('WINK!', w - 25, 14)
+    }
   }
 
   telemetry(): EyeTelemetry {

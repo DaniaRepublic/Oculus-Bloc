@@ -270,7 +270,7 @@ export class Game {
     }
     if (toggleSimPressed && playing) {
       this.gazeSimMode = !this.gazeSimMode
-      this.hooks.banner(this.gazeSimMode ? 'GAZE-WALK SIM ACTIVE — HOLD SPACE TO STOP' : 'MANUAL WASD WALK ACTIVE')
+      this.hooks.banner(this.gazeSimMode ? 'GAZE-WALK SIM ACTIVE — HOLD SPACE TO WALK' : 'MANUAL WASD WALK ACTIVE')
     }
     if (executePressed && playing) this.executeLevelRobots()
     if (clearPressed && playing) this.clearActiveRobot()
@@ -280,22 +280,25 @@ export class Game {
 
     if (playing) {
       const eye = this.eyeTracker.telemetry()
-      const eyeWalking = this.eyeTracker.isActive && eye.calibrated && eye.faceDetected && eye.walking
       const eyeMouthOpen = this.eyeTracker.isActive && eye.calibrated && eye.faceDetected && eye.mouthOpen
       const manualMouthHold = this.input.held('mouthHold')
       const mouthOpen = eyeMouthOpen || manualMouthHold
 
+      // Flipped controls: opening mouth (or holding Space) walks forward; closing mouth stands still.
       let autoForward = 0
-      if (!mouthOpen) {
-        if (eyeWalking) autoForward = 1
-        else if (this.gazeSimMode) autoForward = 1
+      if (this.eyeTracker.isActive) {
+        if (eyeMouthOpen || manualMouthHold) autoForward = 1
+      } else if (this.gazeSimMode) {
+        if (manualMouthHold) autoForward = 1
+      } else if (manualMouthHold) {
+        autoForward = 1
       }
 
       this.lastMouthOpen = mouthOpen
       const res = this.player.step(dt, this.cam.yaw, {
         autoForward,
-        manualX: mouthOpen ? 0 : this.input.move.x,
-        manualY: mouthOpen ? 0 : this.input.move.y,
+        manualX: this.input.move.x,
+        manualY: this.input.move.y,
         sprint: this.input.held('sprint'),
       })
       this.lastWalking = res.speed > 0.35
@@ -681,7 +684,7 @@ export class Game {
       if (dist > t.range || dist < 0.35) continue
       toTarget.divideScalar(dist)
       const dot = fwd.dot(toTarget)
-      const minDot = t.kind === 'pylon' ? 0.955 : 0.925
+      const minDot = t.kind === 'pylon' ? 0.945 : 0.9
       if (dot < minDot) continue
 
       const score = (1 - dot) * 480 + dist * 0.03
