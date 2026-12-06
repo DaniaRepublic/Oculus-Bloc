@@ -378,7 +378,15 @@ export class Ui {
     this.q<HTMLInputElement>('[name="rightWinkThreshold"]').value = String(d.rightWinkThreshold)
     this.q<HTMLInputElement>('[name="leftWinkThreshold"]').value = String(d.leftWinkThreshold)
     this.q<HTMLInputElement>('[name="winkHoldSeconds"]').value = String(d.winkHoldSeconds)
-    type BoolSetting = 'muted' | 'invertY' | 'invertEyeX' | 'reducedMotion' | 'swapWinkEye' | 'showTelemetry' | 'gazeSimMode'
+    type BoolSetting =
+      | 'muted'
+      | 'invertY'
+      | 'invertEyeX'
+      | 'reducedMotion'
+      | 'swapWinkEye'
+      | 'showTelemetry'
+      | 'showTutorial'
+      | 'gazeSimMode'
     for (const t of this.qa<HTMLButtonElement>('.toggle')) {
       const on = d[t.dataset.setting as BoolSetting] === true
       t.setAttribute('aria-pressed', String(on))
@@ -410,7 +418,15 @@ export class Ui {
     if (!target) return
     this.audio.unlock()
     if (target.matches('.toggle')) {
-      type BoolSetting = 'muted' | 'invertY' | 'invertEyeX' | 'reducedMotion' | 'swapWinkEye' | 'showTelemetry' | 'gazeSimMode'
+      type BoolSetting =
+        | 'muted'
+        | 'invertY'
+        | 'invertEyeX'
+        | 'reducedMotion'
+        | 'swapWinkEye'
+        | 'showTelemetry'
+        | 'showTutorial'
+        | 'gazeSimMode'
       const key = target.dataset.setting as BoolSetting
       this.actions.settings({ [key]: !this.save.data[key] })
       this.refreshSettings()
@@ -746,6 +762,7 @@ export class Ui {
         </div></div>
         ${toggle('reducedMotion', 'settings.reducedMotion')}
         ${toggle('showTelemetry', 'settings.showTelemetry')}
+        ${toggle('showTutorial', 'settings.showTutorial')}
       </fieldset>
     </div>
     <nav class="menu menu-row"><button data-nav class="btn" data-action="back"><span data-i18n="menu.back"></span></button></nav>

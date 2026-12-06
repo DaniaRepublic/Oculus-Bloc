@@ -93,8 +93,8 @@ async function boot(): Promise<void> {
   }
 
   const ui = new Ui(i18n, save, audio, input, {
-    play: () => startRun(!save.data.tutorialDone),
-    restart: () => startRun(false),
+    play: () => startRun(save.data.showTutorial),
+    restart: () => startRun(save.data.showTutorial),
     resume,
     quit: () => {
       game?.toTitle()

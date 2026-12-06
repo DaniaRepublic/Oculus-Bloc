@@ -313,7 +313,11 @@ export class Game {
     this.world.resetLevelVisuals(level)
     this.audio.play('ui')
     this.hooks.banner(`PUZZLE 0${level} RESET`)
-    if (this.tutorialActive && (this.tutorialStage === 'select_item' || this.tutorialStage === 'start_robot')) {
+    if (
+      this.tutorialActive &&
+      level === 1 &&
+      (this.tutorialStage === 'select_item' || this.tutorialStage === 'start_robot' || this.tutorialStage === 'wait_door')
+    ) {
       this.tutorialStage = 'select_robot'
     }
   }

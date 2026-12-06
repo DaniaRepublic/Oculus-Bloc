@@ -17,6 +17,8 @@ export type SaveData = {
   quality: Quality
   reducedMotion: boolean
   tutorialDone: boolean
+  /** Show the 7-step guided ocular tutorial on Puzzle 01 whenever starting or restarting a run. */
+  showTutorial: boolean
   /** Swap left/right wink eye detection if camera feed orientation differs. */
   swapWinkEye: boolean
   /** Flip horizontal gaze left/right for pre-mirrored virtual webcams. */
@@ -56,6 +58,7 @@ export function defaultSave(): SaveData {
     quality: 'high',
     reducedMotion: false,
     tutorialDone: false,
+    showTutorial: true,
     swapWinkEye: false,
     invertEyeX: false,
     headTurnAngleDeg: 25,
@@ -98,6 +101,7 @@ export function parseSave(raw: string | null): SaveData {
     quality: data.quality === 'low' || data.quality === 'medium' || data.quality === 'high' ? data.quality : base.quality,
     reducedMotion: data.reducedMotion === true,
     tutorialDone: data.winkDefaultRev === 6 || data.winkDefaultRev === 5 ? data.tutorialDone === true : false,
+    showTutorial: data.showTutorial !== false,
     swapWinkEye: data.swapWinkEye === true,
     invertEyeX: data.invertEyeX === true,
     headTurnAngleDeg:

@@ -63,6 +63,7 @@ describe('save', () => {
     expect(migratedRev5.leftWinkThreshold).toBe(0.5)
     expect(migratedRev5.winkHoldSeconds).toBe(0.35)
     expect(migratedRev5.tutorialDone).toBe(true)
+    expect(migratedRev5.showTutorial).toBe(true)
     expect(migratedRev5.winkDefaultRev).toBe(6)
   })
 
