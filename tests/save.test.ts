@@ -21,6 +21,9 @@ describe('save', () => {
         swapWinkEye: true,
         showTelemetry: false,
         gazeSimMode: true,
+        headTurnAngleDeg: 99,
+        headTurnSpeedDeg: 5,
+        winkThreshold: 0.01,
         playerName: '  a very long observer callsign ',
       }),
     )
@@ -32,6 +35,9 @@ describe('save', () => {
     expect(s.swapWinkEye).toBe(true)
     expect(s.showTelemetry).toBe(false)
     expect(s.gazeSimMode).toBe(true)
+    expect(s.headTurnAngleDeg).toBe(45)
+    expect(s.headTurnSpeedDeg).toBe(15)
+    expect(s.winkThreshold).toBe(0.1)
     expect(s.playerName).toBe('a very long obse')
   })
 

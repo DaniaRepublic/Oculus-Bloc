@@ -6,6 +6,7 @@ import { I18n, resolveLocale } from './engine/i18n'
 import { Input } from './engine/input'
 import { GameLoop } from './engine/loop'
 import { SAVE_KEY, SaveStore, type SaveData } from './engine/save'
+import { CONFIG } from './game/config'
 import type { Game } from './game/game'
 import { TouchControls } from './ui/touch'
 import { Ui } from './ui/ui'
@@ -29,6 +30,9 @@ async function boot(): Promise<void> {
     audio.setVolumes(d.musicVolume, d.sfxVolume, d.muted)
     eyeTracker.swapEyes = d.swapWinkEye
     eyeTracker.invertX = d.invertEyeX
+    CONFIG.eye.headTurnAngleDeg = d.headTurnAngleDeg
+    CONFIG.eye.headTurnSpeedDeg = d.headTurnSpeedDeg
+    CONFIG.eye.winkThreshold = d.winkThreshold
     if (game) {
       game.reducedMotion = d.reducedMotion
       game.gazeSimMode = d.gazeSimMode

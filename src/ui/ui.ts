@@ -5,6 +5,7 @@ import type { Input } from '../engine/input'
 import { insertScore, type Quality, type SaveData, type SaveStore } from '../engine/save'
 import { SHARE_ASSETS } from '../game/assetManifest'
 import type { Hint, HudSnapshot } from '../game/game'
+import { CONFIG } from '../game/config'
 import { formatClock, LEVELS, type RunState } from '../game/rules'
 
 export type Screen = 'boot' | 'title' | 'hud' | 'pause' | 'settings' | 'leaderboard' | 'results'
@@ -214,6 +215,8 @@ export class Ui {
     this.set('eyeStatus', snap.eye.statusText)
     this.q<HTMLElement>('.meter-mouth i').style.transform = `scaleX(${Math.min(1, snap.eye.mouthScore * 1.8)})`
     this.q<HTMLElement>('.meter-wink i').style.transform = `scaleX(${Math.min(1, snap.eye.rightBlink)})`
+    const winkTick = this.root.querySelector<HTMLElement>('.meter-wink .meter-tick')
+    if (winkTick) winkTick.style.left = `${Math.min(100, Math.max(0, CONFIG.eye.winkThreshold * 100))}%`
 
     const camBtn = this.q<HTMLElement>('[data-action="toggle-eye"]')
     camBtn.classList.toggle('is-live', eyeLive)
@@ -322,7 +325,10 @@ export class Ui {
     this.q<HTMLInputElement>('[name="musicVolume"]').value = String(d.musicVolume)
     this.q<HTMLInputElement>('[name="sfxVolume"]').value = String(d.sfxVolume)
     this.q<HTMLInputElement>('[name="sensitivity"]').value = String(d.sensitivity)
-    type BoolSetting = 'muted' | 'invertY' | 'reducedMotion' | 'swapWinkEye' | 'showTelemetry' | 'gazeSimMode'
+    this.q<HTMLInputElement>('[name="headTurnAngleDeg"]').value = String(d.headTurnAngleDeg)
+    this.q<HTMLInputElement>('[name="headTurnSpeedDeg"]').value = String(d.headTurnSpeedDeg)
+    this.q<HTMLInputElement>('[name="winkThreshold"]').value = String(d.winkThreshold)
+    type BoolSetting = 'muted' | 'invertY' | 'invertEyeX' | 'reducedMotion' | 'swapWinkEye' | 'showTelemetry' | 'gazeSimMode'
     for (const t of this.qa<HTMLButtonElement>('.toggle')) {
       const on = d[t.dataset.setting as BoolSetting] === true
       t.setAttribute('aria-pressed', String(on))
@@ -333,8 +339,19 @@ export class Ui {
     }
     for (const r of this.qa<HTMLInputElement>('input[type="range"]')) {
       r.style.setProperty('--fill', `${((Number(r.value) - Number(r.min)) / (Number(r.max) - Number(r.min))) * 100}%`)
+      this.updateRangeLabel(r)
     }
     this.translate()
+  }
+
+  private updateRangeLabel(r: HTMLInputElement): void {
+    const out = this.root.querySelector<HTMLElement>(`[data-val-for="${r.name}"]`)
+    if (!out) return
+    const v = Number(r.value)
+    if (r.name === 'headTurnAngleDeg') out.textContent = `${Math.round(v)}°`
+    else if (r.name === 'headTurnSpeedDeg') out.textContent = `${Math.round(v)}°/s`
+    else if (r.name === 'winkThreshold') out.textContent = v.toFixed(2)
+    else out.textContent = v.toFixed(1)
   }
 
   private onClick(e: MouseEvent): void {
@@ -342,7 +359,7 @@ export class Ui {
     if (!target) return
     this.audio.unlock()
     if (target.matches('.toggle')) {
-      type BoolSetting = 'muted' | 'invertY' | 'reducedMotion' | 'swapWinkEye' | 'showTelemetry' | 'gazeSimMode'
+      type BoolSetting = 'muted' | 'invertY' | 'invertEyeX' | 'reducedMotion' | 'swapWinkEye' | 'showTelemetry' | 'gazeSimMode'
       const key = target.dataset.setting as BoolSetting
       this.actions.settings({ [key]: !this.save.data[key] })
       this.refreshSettings()
@@ -387,6 +404,7 @@ export class Ui {
     const el = e.target as HTMLInputElement
     if (el.type !== 'range') return
     el.style.setProperty('--fill', `${((Number(el.value) - Number(el.min)) / (Number(el.max) - Number(el.min))) * 100}%`)
+    this.updateRangeLabel(el)
     this.actions.settings({ [el.name]: Number(el.value) } as Partial<SaveData>)
   }
 
@@ -506,8 +524,8 @@ export class Ui {
   }
 
   private template(): string {
-    const range = (name: string, label: string, min: number, max: number, step: number) =>
-      `<label class="row"><span data-i18n="${label}"></span><input data-nav type="range" name="${name}" min="${min}" max="${max}" step="${step}"></label>`
+    const range = (name: string, label: string, min: number, max: number, step: number, showVal = false) =>
+      `<label class="row"><span data-i18n="${label}"></span><div class="range-wrap">${showVal ? `<output class="range-val" data-val-for="${name}"></output>` : ''}<input data-nav type="range" name="${name}" min="${min}" max="${max}" step="${step}"></div></label>`
     const toggle = (setting: string, label: string) =>
       `<div class="row"><span data-i18n="${label}"></span><button data-nav class="toggle" data-setting="${setting}" aria-pressed="false"><i></i><span></span></button></div>`
     return /* html */ `
@@ -607,7 +625,7 @@ export class Ui {
     </div>
     <div class="eye-meters">
       <div class="meter meter-mouth"><label>MOUTH</label><span><i></i></span></div>
-      <div class="meter meter-wink"><label>R-WINK</label><span><i></i></span></div>
+      <div class="meter meter-wink"><label>R-WINK</label><span><i></i><b class="meter-tick"></b></span></div>
     </div>
     <div class="eye-pip-foot" data-slot="eyeStatus">Camera standby</div>
   </div>
@@ -645,6 +663,9 @@ export class Ui {
         ${toggle('muted', 'settings.mute')}
       </fieldset>
       <fieldset><legend data-i18n="settings.controls"></legend>
+        ${range('headTurnAngleDeg', 'settings.headTurnAngle', 10, 45, 1, true)}
+        ${range('headTurnSpeedDeg', 'settings.headTurnSpeed', 15, 120, 5, true)}
+        ${range('winkThreshold', 'settings.winkThreshold', 0.1, 0.55, 0.02, true)}
         ${range('sensitivity', 'settings.sensitivity', 0.2, 3, 0.1)}
         ${toggle('invertY', 'settings.invertY')}
         ${toggle('invertEyeX', 'settings.invertEyeX')}

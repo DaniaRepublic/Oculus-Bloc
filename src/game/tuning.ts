@@ -58,10 +58,10 @@ function number<S extends keyof typeof CONFIG>(
 number('player', 'walkSpeed', 'Walking speed', 1.5, 9, 0.25, 'm/s')
 number('player', 'sprintSpeed', 'Fast walk speed', 2.5, 12, 0.25, 'm/s')
 number('player', 'bobAmplitude', 'Head bob height', 0, 0.1, 0.006, 'm')
-number('eye', 'gazeSpeed', 'Eye turn speed', 0.6, 3.6, 0.05, 'rad/s')
-number('eye', 'gazeDeadzone', 'Gaze deadzone', 0.04, 0.36, 0.02, '')
+number('eye', 'headTurnAngleDeg', 'Head turn angle', 10, 45, 1, '°')
+number('eye', 'headTurnSpeedDeg', 'Head turn speed', 15, 120, 5, '°/s')
 number('eye', 'mouthOpenThreshold', 'Mouth stop threshold', 0.1, 0.45, 0.02, '')
-number('eye', 'winkThreshold', 'Right-eye wink threshold', 0.28, 0.72, 0.02, '')
+number('eye', 'winkThreshold', 'Right-eye wink threshold', 0.1, 0.56, 0.02, '')
 number('eye', 'gazeLockSeconds', 'Ocular pylon lock time', 0.4, 2.4, 0.05, 's')
 number('camera', 'fov', 'Field of view', 50, 95, 1, '°')
 

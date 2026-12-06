@@ -16,14 +16,14 @@ export const DEFAULT_CONFIG = {
     bobAmplitude: 0.042,
   },
   eye: {
-    /** Maximum angular turn speed (rad/s) at full gaze deflection. */
-    gazeSpeed: 1.35,
-    /** Central gaze deadzone so looking straight forward walks steadily without drift. */
-    gazeDeadzone: 0.22,
+    /** Head angle off straight ahead (degrees) required to begin turning left/right/up/down. */
+    headTurnAngleDeg: 25,
+    /** Constant camera rotation speed (degrees per second) while head is turned past the threshold. */
+    headTurnSpeedDeg: 45,
     /** Mouth openness score above which walking immediately stops for free observation. */
     mouthOpenThreshold: 0.2,
-    /** Right-eye closure score required to register an interaction wink. */
-    winkThreshold: 0.44,
+    /** Right-eye closure score required to register an interaction wink (lower = more sensitive). */
+    winkThreshold: 0.2,
     /** Seconds of sustained gaze required to lock an Ocular Surveillance Pylon. */
     gazeLockSeconds: 1.05,
   },

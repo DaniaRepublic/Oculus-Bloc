@@ -504,8 +504,9 @@ kbd.b { border-color: var(--vermilion); color: var(--vermilion); }
 .eye-pip.is-live .eye-pip-standby { display: none; }
 .eye-meters { display: flex; flex-direction: column; gap: 4px; }
 .meter { display: grid; grid-template-columns: 48px 1fr; align-items: center; gap: 6px; font-family: var(--mono); font-size: 9px; color: var(--stone); }
-.meter span { height: 5px; background: var(--slab-2); overflow: hidden; }
+.meter span { position: relative; height: 5px; background: var(--slab-2); overflow: hidden; }
 .meter i { display: block; height: 100%; transform-origin: left; transform: scaleX(0); transition: transform 0.06s linear; }
+.meter-tick { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--chalk); opacity: 0.9; pointer-events: none; }
 .meter-mouth i { background: var(--vermilion); }
 .meter-wink i { background: var(--amber); }
 .eye-pip-foot { font-family: var(--mono); font-size: 9px; letter-spacing: 0.06em; color: var(--stone); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -573,6 +574,8 @@ fieldset { margin: 0; padding: 12px 14px 8px; border: 1px solid var(--slab-3); b
 fieldset:last-child { grid-column: 1 / -1; }
 legend { padding: 0 8px; font-family: var(--mono); font-size: 11px; font-weight: 700; letter-spacing: 0.2em; color: var(--amber); }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 44px; font-size: 14px; color: var(--chalk); }
+.range-wrap { display: inline-flex; align-items: center; gap: 10px; }
+.range-val { min-width: 44px; text-align: right; font-family: var(--mono); font-size: 12px; font-weight: 700; color: var(--amber); }
 input[type='range'] {
   --fill: 50%;
   appearance: none;

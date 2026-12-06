@@ -21,6 +21,12 @@ export type SaveData = {
   swapWinkEye: boolean
   /** Flip horizontal gaze left/right for pre-mirrored virtual webcams. */
   invertEyeX: boolean
+  /** Degrees of head turn off center required to start constant-speed camera rotation. */
+  headTurnAngleDeg: number
+  /** Constant camera rotation speed (degrees per second) when head exceeds threshold angle. */
+  headTurnSpeedDeg: number
+  /** Right-eye closure threshold for wink detection (lower = more sensitive). */
+  winkThreshold: number
   /** Show compact ocular telemetry monitor in HUD. */
   showTelemetry: boolean
   /** Desktop gaze-walk simulation mode when webcam is off. */
@@ -46,6 +52,9 @@ export function defaultSave(): SaveData {
     tutorialDone: false,
     swapWinkEye: false,
     invertEyeX: false,
+    headTurnAngleDeg: 25,
+    headTurnSpeedDeg: 45,
+    winkThreshold: 0.2,
     showTelemetry: true,
     gazeSimMode: false,
     playerName: 'OBSERVER',
@@ -82,6 +91,18 @@ export function parseSave(raw: string | null): SaveData {
     tutorialDone: data.tutorialDone === true,
     swapWinkEye: data.swapWinkEye === true,
     invertEyeX: data.invertEyeX === true,
+    headTurnAngleDeg:
+      typeof data.headTurnAngleDeg === 'number' && Number.isFinite(data.headTurnAngleDeg)
+        ? Math.min(45, Math.max(10, Math.round(data.headTurnAngleDeg)))
+        : base.headTurnAngleDeg,
+    headTurnSpeedDeg:
+      typeof data.headTurnSpeedDeg === 'number' && Number.isFinite(data.headTurnSpeedDeg)
+        ? Math.min(120, Math.max(15, Math.round(data.headTurnSpeedDeg)))
+        : base.headTurnSpeedDeg,
+    winkThreshold:
+      typeof data.winkThreshold === 'number' && Number.isFinite(data.winkThreshold)
+        ? Math.min(0.55, Math.max(0.1, Math.round(data.winkThreshold * 100) / 100))
+        : base.winkThreshold,
     showTelemetry: data.showTelemetry !== false,
     gazeSimMode: data.gazeSimMode === true,
     playerName: typeof data.playerName === 'string' && data.playerName.trim() ? data.playerName.trim().slice(0, 16) : base.playerName,
