@@ -2,23 +2,6 @@ node_modules/
 dist/
 shots/
 /.manus-webdev/preview-identity.json
-# Assets restored from assets.lock.json
-/assets/audio/ambient_barren_loop.mp3
-/assets/audio/ambient_maze_loop.mp3
-/assets/audio/blast_door_open.mp3
-/assets/audio/footstep_concrete.mp3
-/assets/audio/footstep_gravel.mp3
-/assets/audio/lever_pull.mp3
-/assets/audio/ocular_lock.mp3
-/assets/audio/puzzle_complete.mp3
-/assets/audio/wink_trigger.mp3
-/assets/models/brutalist_lever_console.glb
-/assets/models/industrial_turbine.glb
-/assets/models/ministry_monolith.glb
-/assets/models/ocular_pylon.glb
-/assets/share/favicon.png
-/assets/share/og.png
-# Assets restored from assets.lock.json
-/assets/models/brutalist_robot.glb
-# Assets restored from assets.lock.json
-/assets/audio/ambient_skybridge_music.mp3
+.env
+.env.*
+!.env.example

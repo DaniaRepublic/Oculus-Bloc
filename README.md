@@ -1,95 +1,67 @@
-# game-3d starter (three.js + Rapier)
+# Oculus Bloc
 
-A complete, small 3D game — **Sky Cores**: run, jump and dash across floating islands to collect
-every energy core before the clock runs out, avoiding patrol drones. It exists to be *changed*:
-the engine layer is fixed scaffolding, the game layer is the part you rewrite.
+A first-person 3D walking simulator and spatial puzzle game inspired by brutalist megastructures and VHOLUME, built with Three.js, Rapier3D, TypeScript, and MediaPipe Face Landmarker.
+
+Navigate elevated concrete skybridges flanked by open rails and barren twin-side landscapes, teach virtual brutalist robots multi-step action sequences using your eyes and face (or keyboard/mouse/gamepad/touch), and unlock three escalating puzzle chambers opening onto the Horizon Sanctuary.
+
+## Features
+
+- **Webcam Ocular & Head Controls (MediaPipe Face Landmarker)**
+  - **Head Turn to Rotate**: Turn your head left, right, up, or down past the deadzone (`25°` default) to rotate the camera at a smooth constant speed (`40°/s` default).
+  - **Mouth-Open Locomotion**: Open your mouth past threshold (`0.26` default) to walk forward; close your mouth to stop cleanly.
+  - **Right-Eye Wink to Interact**: Hold a right-eye wink (`0.30` threshold, `0.35s` hold default) to select a robot, queue target items/pads/levers, or start the robot's action sequence.
+  - **Left-Eye Wink to Reset Level**: Hold a left-eye wink (`0.50` threshold, `0.35s` hold default) to reset the current puzzle chamber to its starting state without moving the player.
+  - **Multi-Head Tracking & Click-to-Lock**: Detects multiple faces in the ocular monitor and lets you click a face to lock zoomed tracking onto a single person.
+  - **Per-Eye Calibration & Sliders**: Tune deadzone angle, turn speed, mouth threshold, left/right wink thresholds, and hold duration live in Settings.
+- **Full Fallback Controls**
+  - **Keyboard & Mouse**: `W/A/S/D` or Arrow keys to move, mouse look (click canvas to lock pointer), `E` or Left Click to interact (right-wink equivalent), `Q` to reset current level (left-wink equivalent), `V` to toggle webcam tracking, `Esc` to pause.
+  - **Gamepad & Touch**: Analog sticks and virtual twin-stick touch controls supported out of the box.
+- **7-Step Guided Ocular Tutorial**: Walks you through face detection, head turning, mouth walking, robot selection, action queuing, sequence execution, and left-wink level reset (toggleable in Settings).
+- **3 Escalating Robot-Teaching Puzzles + Horizon Sanctuary**
+  - **Puzzle 01**: Single-robot introduction — guide a robot to move cargo onto its matching socket to open Bulkhead 01.
+  - **Puzzle 02**: Dual-robot cooperation — coordinate two color-coded (Red/Blue) robots across cargo sockets and weight-sensitive hold pads.
+  - **Puzzle 03**: Twin-lever synchronization — combine cargo placement and spring-loaded hold levers across both robots to open the Horizon Gate onto the barren sanctuary landscape.
+- **Audio & Brutalist Assets**: Custom Mirelo Studio brutalist foley, serene skybridge ambient music, and 3D `.glb` robot/monolith/lever assets bundled directly in `assets/`.
+
+## Quick Start
+
+Requires Node.js 20+ and `pnpm` (`pnpm@10.18.0`).
 
 ```bash
 pnpm install
-pnpm dev      # http://localhost:5173
-pnpm build    # typecheck + production build + JS/font budgets + total-size report
-pnpm test     # unit tests (rules, save, i18n, level)
-pnpm smoke    # after build: headless browser playthrough + screenshots in shots/
+pnpm dev
 ```
 
-## Layout
+Open the local URL printed by Vite (typically `http://localhost:5173`). Grant webcam access inside the game (press `V` or click the camera toggle) to use ocular tracking, or play directly with keyboard and mouse.
 
-| Path | Role | Change it? |
-| --- | --- | --- |
-| `src/engine/loop.ts` | Fixed 60 Hz simulation + interpolated rendering | Rarely |
-| `src/engine/input.ts` | Keyboard/mouse, gamepad, touch → one action state | Add actions here |
-| `src/engine/physics.ts` | Rapier world, collider helpers, render interpolation | Rarely |
-| `src/engine/renderer.ts` | WebGL renderer, quality presets, bloom | Rarely |
-| `src/engine/audio.ts` | Music/SFX buses, synthesized SFX, `load()` for files | Add sounds |
-| `src/engine/save.ts` | Versioned localStorage save + leaderboard | Add fields + parsing |
-| `src/engine/i18n.ts` | en / zh-CN, browser detection, saved choice wins | Rarely |
-| `src/engine/assets.ts` | Cached GLTF/texture loading with progress | Use it for models |
-| `src/game/config.ts` | Source defaults and active gameplay configuration | Yes |
-| `src/game/tuning.ts` | Tweak catalog, atomic validation and activation boundaries | Yes |
-| `src/game/rules.ts` | Pure score/lives/clock/win rules (unit tested) | Yes |
-| `src/game/world.ts` | Level layout, sky, lights, islands, stones, lifts | Yes |
-| `src/game/player.ts` | Character controller + game feel + procedural model | Yes |
-| `src/game/*.ts` | Camera, cores, drones, particles, scene orchestration | Yes |
-| `src/ui/`, `src/styles/main.css` | HTML/CSS title, HUD, pause, settings, results | Yes |
-| `src/i18n/*.json` | All player-facing text (both files, same keys) | Yes |
+## Scripts
 
-## Rules for changes
+```bash
+pnpm dev        # Start local Vite dev server
+pnpm build      # Typecheck and build production bundle into dist/
+pnpm preview    # Preview the production build locally
+pnpm test       # Run Vitest unit tests
+pnpm typecheck  # Run TypeScript typecheck
+pnpm smoke      # Run Playwright end-to-end walkthrough (requires Playwright browsers)
+```
 
-- **Simulation in `step()`, visuals in `render()`/`animate()`.** Gameplay state only changes in
-  fixed steps; read presses there with `input.consume(action)`, never `pressed()`.
-- **Rules stay pure.** Scoring, win/lose and progression go in `rules.ts` with tests; scene code
-  reports events and reads state.
-- **Every visible string is an i18n key** in both `en.json` and `zh-CN.json` (a test enforces
-  matching keys and placeholders). English and Chinese use the bundled Manus CC0 fonts in `public/fonts/`;
-  if you add new Chinese text, check it renders (missing glyphs fall back to system fonts).
-- **UI is HTML/CSS**, not canvas. Keep the game look: display font, outlined text, hard offset
-  shadows, skewed buttons, notched panels. Menus must stay keyboard/gamepad navigable
-  (`data-nav` on focusable controls).
-- **Colliders come from the helpers** in `physics.ts` with the same sizes as the meshes.
-- Keep `npm run build` within the JS/font budgets (`scripts/check-size.mjs`) and `npm run smoke` green.
-  Total game asset size is reported without a hard limit.
+## Project Structure
 
-## Controls
+```text
+├── assets/                 # Bundled 3D GLB models, Mirelo audio loops/SFX, share art
+├── public/                 # Favicon, bundled CC0 fonts, route manifest
+├── src/
+│   ├── engine/             # Fixed-step loop, Rapier physics, WebGL renderer, audio, MediaPipe tracker, input, save
+│   ├── game/               # World/puzzles, robots, closest-hit raycaster, camera, player, config, rules, tutorial
+│   ├── i18n/               # Localized UI strings (en, zh-CN)
+│   ├── styles/             # HUD, ocular monitor, tutorial prompt, menus
+│   └── ui/                 # Menus, settings sliders, HUD, touch controls
+└── tests/                  # Unit tests (eye tracker, rules, save migrations, loop, tuning, i18n, input)
+```
 
-Keyboard/mouse: WASD move, mouse look (click to capture), Space jump (hold = higher), Shift
-sprint, F or left click dash, Esc pause. Gamepad: left stick, right stick, A jump, X/RB dash,
-LB sprint, Start pause. Touch: left-side stick, right-side drag to look, JUMP / DASH buttons.
+## Tech Stack
 
-## Credits
-
-Fonts: ManusCC0 (regular, medium, bold) and ManusCC0 Sans CJK SC — CC0 1.0.
-The bundled Chinese font preserves its 6,547-codepoint repertoire; no font download is required.
-See `public/fonts/ManusCC0-LICENSE.txt`.
-Libraries: three.js (MIT), Rapier (Apache-2.0).
-
-## Preview Tweak
-
-`src/game/tuning.ts` is this game's parameter manager. The Addon panel reads its
-catalog; `config.ts` owns source defaults and the active configuration used by gameplay.
-When adapting the game, keep only controls with actual gameplay consumers, and preserve
-stable IDs for unchanged parameters. Define ranges, units and the correct activation
-boundary. Register through `scripts/manus-tuning/adapter.js` only under `import.meta.env.DEV`.
-Keep the Vite plugin and `scripts/__manus__/` helpers intact; production builds exclude
-the browser adapter and never inject the bridge.
-
-Apply changes preview state only. `LIVE` parameters are read in the next game update;
-`NEXT_ACTION` parameters activate at the relevant jump/dash start; `NEXT_RUN` parameters
-activate in `Game.start`. Model/collider size and gravity are not exposed by this version.
-Do not mutate the source defaults or persist Apply to localStorage. Save with Manus
-checks the snapshot against the current catalog and edits `DEFAULT_CONFIG`, then uses
-the normal Three.js Web build/checkpoint workflow. Keep existing gameplay parameter
-managers when extending an older project; do not create a competing store.
-
-For server-authoritative multiplayer, expose local cosmetic controls only until gameplay
-parameters have explicit server-side development support. The descriptor's GAMEPLAY flag
-is a classification, not server authorization or ranked-score enforcement.
-
-The preview plugin reads the ignored `.manus-webdev/preview-identity.json` v1 projection
-written by the Runtime when initializing, attaching or restoring this project. It contains
-only the resource ID and canonical project directory; private Host bindings and starter
-receipts are not template dependencies. Missing identity disables the bridge.
-The manager latches `tuning.unranked` when non-default GAMEPLAY values become active and
-resets it only at the next run using that run's active values. `Game` snapshots this onto
-`RunState.unranked`; local results cannot save such runs. Preserve this guard when changing
-scoring. When adding online leaderboards, skip submissions for unranked runs and enforce
-eligibility in the authoritative server too; client flags are not proof of a fair score.
+- [Three.js](https://threejs.org/) (`three`)
+- [Rapier3D](https://rapier.rs/) (`@dimforge/rapier3d-compat`)
+- [MediaPipe Tasks Vision](https://developers.google.com/mediapipe) (`@mediapipe/tasks-vision`)
+- [TypeScript](https://www.typescriptlang.org/) + [Vite](https://vite.dev/) + [Vitest](https://vitest.dev/) + [Playwright](https://playwright.dev/)
