@@ -110,11 +110,11 @@ const BARREN_HEMI_SKY = new THREE.Color('#cdd1c7')
 const INTERIOR_HEMI_GND = new THREE.Color('#2a2c27')
 const BARREN_HEMI_GND = new THREE.Color('#4a4c45')
 
-const COL_IDLE = new THREE.Color('#c74d2c')
-const COL_AMBER = new THREE.Color('#e29a3b')
+const COL_IDLE = new THREE.Color('#e02b2b')
+const COL_BLUE = new THREE.Color('#2589ff')
 const COL_SAGE = new THREE.Color('#9ec474')
-const COL_CRIMSON = new THREE.Color('#df4d2c')
-const COL_PRISM = new THREE.Color('#e9d48b')
+const COL_RED = new THREE.Color('#ff2424')
+const COL_PRISM = new THREE.Color('#3ca8ff')
 const COL_MUTED = new THREE.Color('#7f867a')
 
 export class World {
@@ -268,13 +268,13 @@ export class World {
     let col = COL_MUTED
     let intensity = 0.75
     if (status === 'teaching') {
-      col = COL_AMBER
+      col = COL_BLUE
       intensity = 1.75
     } else if (status === 'running' || status === 'done') {
       col = COL_SAGE
       intensity = 1.6
     } else if (status === 'error') {
-      col = COL_CRIMSON
+      col = COL_RED
       intensity = 1.9
     }
     bot.eyeMat.color.copy(col)
@@ -300,7 +300,7 @@ export class World {
     bot.pathLine.geometry.dispose()
     bot.pathLine.geometry = new THREE.BufferGeometry().setFromPoints(pts)
     bot.pathLineMat.color.copy(
-      status === 'teaching' ? COL_AMBER : status === 'error' ? COL_CRIMSON : COL_SAGE,
+      status === 'teaching' ? COL_BLUE : status === 'error' ? COL_RED : COL_SAGE,
     )
     bot.pathLine.visible = true
   }
@@ -377,7 +377,7 @@ export class World {
     t.lockProgress = Math.max(0, Math.min(1, progress))
     if (t.ringMesh) t.ringMesh.scale.setScalar(1 + t.lockProgress * 0.28)
     if (t.statusMat) {
-      const c = COL_IDLE.clone().lerp(COL_AMBER, t.lockProgress)
+      const c = COL_IDLE.clone().lerp(COL_BLUE, t.lockProgress)
       t.statusMat.color.copy(c)
       t.statusMat.emissive.copy(c)
       t.statusMat.emissiveIntensity = 0.85 + t.lockProgress * 1.1
@@ -409,12 +409,12 @@ export class World {
     }
     for (const sock of this.sockets.values()) {
       sock.target.active = false
-      const isCrimson = sock.id === 'sock_l2_west'
+      const isRed = sock.id === 'sock_l2_west' || sock.id === 'sock_l4_beacon_e'
       const isPrism = sock.id === 'sock_l3_focus'
-      const col = isCrimson ? COL_CRIMSON : isPrism ? COL_PRISM : COL_AMBER
+      const col = isRed ? COL_RED : isPrism ? COL_PRISM : COL_BLUE
       sock.statusMat.color.copy(col)
       sock.statusMat.emissive.copy(col)
-      sock.statusMat.emissiveIntensity = 0.85
+      sock.statusMat.emissiveIntensity = 1.25
       for (const cm of sock.target.conduitMats) {
         cm.color.set('#3b3c36')
         cm.emissive.set('#5a2618')
@@ -708,7 +708,7 @@ export class World {
     visualRoot.add(carryAnchor)
 
     // 3D glowing teaching path beam
-    const pathLineMat = new THREE.LineBasicMaterial({ color: COL_AMBER.clone() })
+    const pathLineMat = new THREE.LineBasicMaterial({ color: COL_BLUE.clone() })
     const pathLine = new THREE.Line(new THREE.BufferGeometry(), pathLineMat)
     pathLine.visible = false
     this.scene.add(pathLine)
@@ -752,7 +752,7 @@ export class World {
     id: ObjectId,
     level: LevelNumber,
     label: string,
-    shape: 'amber_cube' | 'crimson_cyl' | 'prism' | 'relic',
+    shape: 'blue_cube' | 'red_cyl' | 'prism' | 'relic_blue' | 'relic_red',
     x: number,
     z: number,
   ): void {
@@ -760,21 +760,26 @@ export class World {
     this.addBlock(x, 0.35, z, 1.5, 0.7, 1.5, this.concreteDarkMat, true)
 
     const mesh = new THREE.Group()
-    const col = shape === 'crimson_cyl' ? COL_CRIMSON : shape === 'prism' ? COL_PRISM : COL_AMBER
+    const col =
+      shape === 'red_cyl' || shape === 'relic_red'
+        ? COL_RED
+        : shape === 'prism'
+          ? COL_PRISM
+          : COL_BLUE
     const glowMat = new THREE.MeshStandardMaterial({
       color: col.clone(),
       emissive: col.clone(),
-      emissiveIntensity: 1.15,
+      emissiveIntensity: 1.55,
       roughness: 0.32,
       metalness: 0.25,
     })
 
-    if (shape === 'amber_cube') {
+    if (shape === 'blue_cube') {
       const core = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.68, 0.68), this.steelMat)
       const band = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.22, 0.74), glowMat)
       const cap = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.74, 0.32), glowMat)
       mesh.add(core, band, cap)
-    } else if (shape === 'crimson_cyl') {
+    } else if (shape === 'red_cyl') {
       const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.38, 0.74, 14), this.steelMat)
       const ring1 = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.065, 8, 20), glowMat)
       ring1.rotation.x = Math.PI / 2
@@ -803,7 +808,7 @@ export class World {
     mesh.position.copy(homePos)
     this.scene.add(mesh)
 
-    const light = new THREE.PointLight(col.getHex(), 2.8, 9, 1.6)
+    const light = new THREE.PointLight(col.getHex(), 3.8, 10, 1.5)
     light.position.set(x, 1.85, z)
     this.scene.add(light)
 
@@ -840,26 +845,31 @@ export class World {
     id: SocketId,
     level: LevelNumber,
     label: string,
-    style: 'amber' | 'crimson' | 'prism' | 'beacon',
+    style: 'blue' | 'red' | 'prism' | 'beacon_blue' | 'beacon_red',
     x: number,
     z: number,
     conduitMats: THREE.MeshStandardMaterial[] = [],
   ): void {
-    const col = style === 'crimson' ? COL_CRIMSON : style === 'prism' ? COL_PRISM : COL_AMBER
+    const col =
+      style === 'red' || style === 'beacon_red'
+        ? COL_RED
+        : style === 'prism'
+          ? COL_PRISM
+          : COL_BLUE
     this.addBlock(x, 0.26, z, 1.9, 0.52, 1.9, this.concreteDarkMat, true)
 
     const statusMat = new THREE.MeshStandardMaterial({
       color: col.clone(),
       emissive: col.clone(),
-      emissiveIntensity: 0.9,
+      emissiveIntensity: 1.25,
       roughness: 0.35,
     })
 
     const frame =
-      style === 'crimson'
+      style === 'red' || style === 'beacon_red'
         ? new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.09, 10, 24), statusMat)
         : new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.14, 1.18), statusMat)
-    if (style === 'crimson') {
+    if (style === 'red' || style === 'beacon_red') {
       frame.rotation.x = Math.PI / 2
       frame.position.set(x, 0.56, z)
     } else {
@@ -867,16 +877,19 @@ export class World {
     }
     this.scene.add(frame)
 
-    // Tall corner guide posts so the socket is unmistakable from across the room
+    // Tall corner guide posts with glowing color-coded beacon tips so red vs blue is unmistakable across the room
     for (const dx of [-0.72, 0.72]) {
       for (const dz of [-0.72, 0.72]) {
         const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.85, 0.14), this.steelMat)
         post.position.set(x + dx, 0.85, z + dz)
         this.scene.add(post)
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.18), statusMat)
+        cap.position.set(x + dx, 1.32, z + dz)
+        this.scene.add(cap)
       }
     }
 
-    const light = new THREE.PointLight(col.getHex(), 3.2, 11, 1.6)
+    const light = new THREE.PointLight(col.getHex(), 4.2, 12, 1.5)
     light.position.set(x, 1.9, z)
     this.scene.add(light)
 
@@ -1144,7 +1157,7 @@ export class World {
 
     const lamp1 = new THREE.PointLight('#cfd4c8', 8.5, 26, 1.4)
     lamp1.position.set(0, 11.4, -5)
-    const lamp2 = new THREE.PointLight('#d99b56', 7.6, 26, 1.4)
+    const lamp2 = new THREE.PointLight('#c8d0d6', 7.8, 26, 1.4)
     lamp2.position.set(0, 9.8, -20)
     this.scene.add(lamp1, lamp2)
 
@@ -1154,15 +1167,15 @@ export class World {
 
     // Robot + Objects + Socket + Lever
     this.addRobot('l1_bot_a', 1, 'UNIT-01', -3.2, -9.2, 0.28)
-    this.addCargoObject('obj_l1_amber', 1, 'AMBER CORE', 'amber_cube', -5.8, -15.5)
-    this.addCargoObject('obj_l1_crimson', 1, 'CRIMSON WEIGHT', 'crimson_cyl', 5.8, -15.5)
+    this.addCargoObject('obj_l1_amber', 1, 'BLUE CORE', 'blue_cube', -5.8, -15.5)
+    this.addCargoObject('obj_l1_crimson', 1, 'RED WEIGHT', 'red_cyl', 5.8, -15.5)
 
     const cSock = this.addConduitRun([
       new THREE.Vector3(0, 0.06, -20.8),
       new THREE.Vector3(5.4, 0.06, -20.8),
       new THREE.Vector3(5.4, 0.06, -23.5),
     ])
-    this.addSocket('sock_l1_amber', 1, 'AMBER SOCKET', 'amber', 0, -20.8, [cSock])
+    this.addSocket('sock_l1_amber', 1, 'BLUE SOCKET', 'blue', 0, -20.8, [cSock])
 
     const cLever = this.addConduitRun([
       new THREE.Vector3(5.4, 0.06, -23.5),
@@ -1204,9 +1217,9 @@ export class World {
 
     for (const [lx, ly, lz, hex, inten] of [
       [0, 10.5, -38, '#cfd4c8', 8.5],
-      [0, 10.5, -58, '#d99a52', 7.8],
+      [0, 10.5, -58, '#c7cfd6', 8.0],
       [-15, 9.6, -49, '#c8cfc2', 7.6],
-      [15, 9.6, -49, '#d88a44', 7.6],
+      [15, 9.6, -49, '#cbd2d6', 7.6],
     ] as const) {
       const l = new THREE.PointLight(hex, inten, 28, 1.4)
       l.position.set(lx, ly, lz)
@@ -1214,8 +1227,8 @@ export class World {
     }
 
     this.addSign(0, 7.2, -68.2, 0, '02', 'CONCRETE LABYRINTH', 5.6, 1.45)
-    this.addSign(-14.5, 6.2, -68.2, 0, '2W', 'CRIMSON SOCKET WING', 4.6, 1.25)
-    this.addSign(14.5, 6.2, -68.2, 0, '2E', 'AMBER SOCKET WING', 4.6, 1.25)
+    this.addSign(-14.5, 6.2, -68.2, 0, '2W', 'RED SOCKET WING', 4.6, 1.25)
+    this.addSign(14.5, 6.2, -68.2, 0, '2E', 'BLUE SOCKET WING', 4.6, 1.25)
     this.addBlastDoor('door_level_2', 0, -69, 6.4, 5.8, 'LEVEL 03')
 
     // 2 Robots + Dispatch Console
@@ -1224,8 +1237,8 @@ export class World {
     this.addDispatchConsole('dispatch_l2', 2, 0, -39.2)
 
     // Swapped objects & sockets!
-    this.addCargoObject('obj_l2_amber', 2, 'AMBER CORE', 'amber_cube', -14.5, -44.8)
-    this.addCargoObject('obj_l2_crimson', 2, 'CRIMSON WEIGHT', 'crimson_cyl', 14.5, -44.8)
+    this.addCargoObject('obj_l2_amber', 2, 'BLUE CORE', 'blue_cube', -14.5, -44.8)
+    this.addCargoObject('obj_l2_crimson', 2, 'RED WEIGHT', 'red_cyl', 14.5, -44.8)
 
     const cWest = this.addConduitRun([
       new THREE.Vector3(-14.5, 0.06, -54.5),
@@ -1237,8 +1250,8 @@ export class World {
       new THREE.Vector3(14.5, 0.06, -61.5),
       new THREE.Vector3(1.2, 0.06, -61.5),
     ])
-    this.addSocket('sock_l2_west', 2, 'WEST CRIMSON SOCKET', 'crimson', -14.5, -54.5, [cWest])
-    this.addSocket('sock_l2_east', 2, 'EAST AMBER SOCKET', 'amber', 14.5, -54.5, [cEast])
+    this.addSocket('sock_l2_west', 2, 'WEST RED SOCKET', 'red', -14.5, -54.5, [cWest])
+    this.addSocket('sock_l2_east', 2, 'EAST BLUE SOCKET', 'blue', 14.5, -54.5, [cEast])
 
     const cSync = this.addConduitRun([
       new THREE.Vector3(0, 0.06, -61.5),
@@ -1329,9 +1342,9 @@ export class World {
     this.addRobot('l4_bot_b', 4, 'UNIT-02', 4.6, -125.5, -0.1)
     this.addDispatchConsole('dispatch_l4', 4, 0, -129.0)
 
-    // Relics & Barren Beacon Sockets
-    this.addCargoObject('obj_l4_relic_w', 4, 'WEST ASH RELIC', 'relic', -14.5, -135.5)
-    this.addCargoObject('obj_l4_relic_e', 4, 'EAST ASH RELIC', 'relic', 14.5, -135.5)
+    // Color-coded Blue & Red Relics + matching Barren Beacon Sockets
+    this.addCargoObject('obj_l4_relic_w', 4, 'WEST BLUE RELIC', 'relic_blue', -14.5, -135.5)
+    this.addCargoObject('obj_l4_relic_e', 4, 'EAST RED RELIC', 'relic_red', 14.5, -135.5)
 
     const cBW = this.addConduitRun([
       new THREE.Vector3(-14.5, 0.08, -156),
@@ -1343,8 +1356,8 @@ export class World {
       new THREE.Vector3(14.5, 0.08, -186),
       new THREE.Vector3(5, 0.08, -196),
     ])
-    this.addSocket('sock_l4_beacon_w', 4, 'WEST BEACON SOCKET', 'beacon', -14.5, -156, [cBW])
-    this.addSocket('sock_l4_beacon_e', 4, 'EAST BEACON SOCKET', 'beacon', 14.5, -156, [cBE])
+    this.addSocket('sock_l4_beacon_w', 4, 'WEST BLUE BEACON', 'beacon_blue', -14.5, -156, [cBW])
+    this.addSocket('sock_l4_beacon_e', 4, 'EAST RED BEACON', 'beacon_red', 14.5, -156, [cBE])
 
     // Decorative Ocular Beacon monolith towers flanking the beacon sockets
     const towerW = new THREE.Group()

@@ -5,6 +5,26 @@ export type EyeStatus = 'idle' | 'loading' | 'active' | 'denied' | 'unavailable'
 export type FacePoint = { x: number; y: number; z: number }
 export type BlendshapeCategory = { categoryName: string; score: number }
 
+/** Detected face bounding box in mirrored preview [0, 1] space (matching user clicks on the viewer). */
+export type DetectedHead = {
+  index: number
+  minX: number
+  minY: number
+  maxX: number
+  maxY: number
+  cx: number
+  cy: number
+  width: number
+  height: number
+  size: number
+}
+
+export type HeadLockAnchor = {
+  cx: number
+  cy: number
+  size: number
+}
+
 export type RawFaceSample = {
   /** Head yaw angle in degrees off looking straight (+ = turned right, - = turned left). */
   headYawDeg: number
@@ -266,6 +286,101 @@ export function calibrateEyeClosure(
   return clamp01((relBlink * 0.68 + geoClose * 0.32) * wideOpenDamp)
 }
 
+/** Compute padded head bounding box in mirrored preview [0, 1] space so click-to-lock aligns 1:1 with the viewer. */
+export function computeHeadBounds(lm: readonly FacePoint[], index = 0): DetectedHead {
+  let minX = 1
+  let maxX = 0
+  let minY = 1
+  let maxY = 0
+  for (let i = 0; i < lm.length; i += 1) {
+    const mx = 1 - lm[i].x
+    const my = lm[i].y
+    if (mx < minX) minX = mx
+    if (mx > maxX) maxX = mx
+    if (my < minY) minY = my
+    if (my > maxY) maxY = my
+  }
+  const rawW = Math.max(0.04, maxX - minX)
+  const rawH = Math.max(0.04, maxY - minY)
+  const padX = rawW * 0.12
+  const padY = rawH * 0.14
+  const clampedMinX = Math.max(0, minX - padX)
+  const clampedMaxX = Math.min(1, maxX + padX)
+  const clampedMinY = Math.max(0, minY - padY)
+  const clampedMaxY = Math.min(1, maxY + padY)
+  const width = clampedMaxX - clampedMinX
+  const height = clampedMaxY - clampedMinY
+  return {
+    index,
+    minX: clampedMinX,
+    minY: clampedMinY,
+    maxX: clampedMaxX,
+    maxY: clampedMaxY,
+    cx: (clampedMinX + clampedMaxX) * 0.5,
+    cy: (clampedMinY + clampedMaxY) * 0.5,
+    width,
+    height,
+    size: Math.max(width, height),
+  }
+}
+
+/** Pick the head clicked by the user in mirrored preview [0, 1] coordinates. */
+export function pickHeadAtPoint(heads: readonly DetectedHead[], clickX: number, clickY: number): DetectedHead | null {
+  if (heads.length === 0) return null
+  let bestInside: DetectedHead | null = null
+  let bestInsideDist = Infinity
+  let bestNear: DetectedHead | null = null
+  let bestNearDist = Infinity
+  for (const h of heads) {
+    const d = Math.hypot(h.cx - clickX, h.cy - clickY)
+    const inside = clickX >= h.minX && clickX <= h.maxX && clickY >= h.minY && clickY <= h.maxY
+    if (inside && d < bestInsideDist) {
+      bestInside = h
+      bestInsideDist = d
+    }
+    if (d < bestNearDist) {
+      bestNear = h
+      bestNearDist = d
+    }
+  }
+  if (bestInside) return bestInside
+  return bestNear && bestNearDist <= Math.max(0.14, bestNear.size * 0.75) ? bestNear : null
+}
+
+/** Stick strictly to the user-locked head via nearest centroid + scale consistency; refuses jumping to unrelated people. */
+export function matchLockedHead(heads: readonly DetectedHead[], anchor: HeadLockAnchor): DetectedHead | null {
+  if (heads.length === 0) return null
+  const maxDist = Math.min(0.32, Math.max(0.18, anchor.size * 0.85))
+  let best: DetectedHead | null = null
+  let bestCost = Infinity
+  for (const h of heads) {
+    const dist = Math.hypot(h.cx - anchor.cx, h.cy - anchor.cy)
+    if (dist > maxDist) continue
+    const cost = dist + Math.abs(h.size - anchor.size) * 0.65
+    if (cost < bestCost) {
+      bestCost = cost
+      best = h
+    }
+  }
+  return best
+}
+
+/** Compute a pure 1:1 square source pixel crop centered on the locked head for higher-resolution expression detection. */
+export function computeLockedCropRegion(
+  anchor: HeadLockAnchor,
+  videoW: number,
+  videoH: number,
+): { sx: number; sy: number; size: number } {
+  const minDim = Math.max(64, Math.min(videoW, videoH))
+  const desired = Math.round(anchor.size * minDim * 1.95)
+  const size = Math.max(Math.min(192, minDim), Math.min(minDim, desired))
+  const rawCxPx = (1 - anchor.cx) * videoW
+  const rawCyPx = anchor.cy * videoH
+  const sx = Math.max(0, Math.min(videoW - size, Math.round(rawCxPx - size * 0.5)))
+  const sy = Math.max(0, Math.min(videoH - size, Math.round(rawCyPx - size * 0.5)))
+  return { sx, sy, size }
+}
+
 /**
  * Pure deterministic head-angle & wink evaluator (unit tested):
  * - Mouth open (with hysteresis) -> `walking = true`; mouth closed -> `walking = false`
@@ -409,6 +524,8 @@ export type EyeTelemetry = {
   winkFlash: number
   calibrated: boolean
   calibrationProgress: number
+  headLocked: boolean
+  detectedHeadCount: number
 }
 
 const MEDIAPIPE_WASM = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0/wasm'
@@ -466,7 +583,7 @@ function percentile(values: number[], p: number): number {
 }
 
 type FaceLandmarkerLike = {
-  detectForVideo(video: HTMLVideoElement, timestampMs: number): {
+  detectForVideo(source: HTMLVideoElement | HTMLCanvasElement, timestampMs: number): {
     faceLandmarks?: Array<Array<FacePoint>>
     faceBlendshapes?: Array<{ categories: Array<BlendshapeCategory> }>
   }
@@ -489,6 +606,7 @@ export class EyeTracker {
   swapEyes = false
   invertX = false
   calibrated = false
+  headLocked = false
 
   private state: EyeSignalState = createEyeSignalState()
   private winkFlash = 0
@@ -499,9 +617,16 @@ export class EyeTracker {
   private stream?: MediaStream
   private video?: HTMLVideoElement
   private previewCanvas?: HTMLCanvasElement
+  private cropCanvas?: HTMLCanvasElement
   private logFilterHeld = false
   private lastVideoTime = -1
   private lastDetectMs = 0
+  private lastTimestampMs = 0
+  private lockAnchor: HeadLockAnchor | null = null
+  private detectedHeads: DetectedHead[] = []
+  private activeHeadIndex = 0
+  private cropMissFrames = 0
+  private pendingScanClick: { x: number; y: number } | null = null
 
   private neutralYawDeg = 0
   private neutralPitchDeg = 0
@@ -534,6 +659,44 @@ export class EyeTracker {
 
   get isActive(): boolean {
     return this.status === 'active'
+  }
+
+  /** Click-to-lock onto a detected head in mirrored [0, 1] viewer coordinates. */
+  selectHeadAt(normX: number, normY: number): boolean {
+    if (this.status !== 'active') return false
+    const x = Math.max(0, Math.min(1, normX))
+    const y = Math.max(0, Math.min(1, normY))
+    const hit = pickHeadAtPoint(this.detectedHeads, x, y)
+    if (hit) {
+      this.headLocked = true
+      this.lockAnchor = { cx: hit.cx, cy: hit.cy, size: hit.size }
+      this.cropMissFrames = 0
+      this.pendingScanClick = null
+      this.recenter()
+      this.statusText = 'Head locked — calibrating zoom...'
+      this.drawPreview()
+      return true
+    }
+    // If already zoomed-locked and user clicked elsewhere in the full viewer, scan full frame next tick to lock new head.
+    if (this.headLocked) {
+      this.pendingScanClick = { x, y }
+      return true
+    }
+    return false
+  }
+
+  /** Release head lock to return to multi-head full-frame scanning. */
+  unlockHead(): void {
+    if (!this.headLocked) return
+    this.headLocked = false
+    this.lockAnchor = null
+    this.cropMissFrames = 0
+    this.pendingScanClick = null
+    this.recenter()
+    if (this.status === 'active') {
+      this.statusText = 'Head unlocked — click head to lock'
+    }
+    this.drawPreview()
   }
 
   recenter(): void {
@@ -588,7 +751,7 @@ export class EyeTracker {
         const fileset = await vision.FilesetResolver.forVisionTasks(MEDIAPIPE_WASM)
         const baseOpts = {
           runningMode: 'VIDEO' as const,
-          numFaces: 1,
+          numFaces: 4,
           outputFaceBlendshapes: true,
           outputFacialTransformationMatrixes: false,
         }
@@ -608,6 +771,17 @@ export class EyeTracker {
       this.stream = stream
       this.video = video
       this.lastVideoTime = -1
+      this.headLocked = false
+      this.lockAnchor = null
+      this.detectedHeads = []
+      this.cropMissFrames = 0
+      this.pendingScanClick = null
+      if (!this.cropCanvas && typeof document !== 'undefined') {
+        const c = document.createElement('canvas')
+        c.width = 320
+        c.height = 320
+        this.cropCanvas = c
+      }
       this.state = createEyeSignalState()
       this.status = 'active'
       this.recenter()
@@ -634,6 +808,11 @@ export class EyeTracker {
     this.faceDetected = false
     this.lastLandmarks = undefined
     this.calibrated = false
+    this.headLocked = false
+    this.lockAnchor = null
+    this.detectedHeads = []
+    this.cropMissFrames = 0
+    this.pendingScanClick = null
     this.status = 'idle'
     this.statusText = 'Camera standby'
   }
@@ -666,15 +845,114 @@ export class EyeTracker {
       const now = performance.now()
       const detectDt = Math.min(0.15, Math.max(0.01, (now - (this.lastDetectMs || now - 33)) / 1000))
       this.lastDetectMs = now
+      const ts = Math.max(this.lastTimestampMs + 1, Math.round(now))
+      this.lastTimestampMs = ts
       try {
-        const res = this.landmarker.detectForVideo(this.video, now)
-        const lm = res.faceLandmarks?.[0]
-        const bs = res.faceBlendshapes?.[0]?.categories
-        if (lm && bs && lm.length >= 468) {
+        const videoW = this.video.videoWidth || 640
+        const videoH = this.video.videoHeight || 480
+        const videoAspect = videoW / Math.max(1, videoH)
+
+        let trackingLm: FacePoint[] | undefined
+        let previewLm: FacePoint[] | undefined
+        let trackingBs: BlendshapeCategory[] | undefined
+        let trackingAspect = videoAspect
+
+        const useZoomCrop =
+          this.headLocked &&
+          this.lockAnchor !== null &&
+          this.cropCanvas !== undefined &&
+          this.cropMissFrames < 10 &&
+          this.pendingScanClick === null
+
+        if (useZoomCrop && this.lockAnchor && this.cropCanvas) {
+          const crop = computeLockedCropRegion(this.lockAnchor, videoW, videoH)
+          const cctx = this.cropCanvas.getContext('2d')
+          if (cctx) {
+            cctx.drawImage(this.video, crop.sx, crop.sy, crop.size, crop.size, 0, 0, this.cropCanvas.width, this.cropCanvas.height)
+            const res = this.landmarker.detectForVideo(this.cropCanvas, ts)
+            const allCropLm = res.faceLandmarks ?? []
+            const allBs = res.faceBlendshapes ?? []
+            const mappedFaces: Array<{ idx: number; cropLm: FacePoint[]; fullLm: FacePoint[]; head: DetectedHead }> = []
+            for (let i = 0; i < allCropLm.length; i += 1) {
+              const clm = allCropLm[i]
+              if (!clm || clm.length < 468) continue
+              const flm: FacePoint[] = clm.map(p => ({
+                x: (crop.sx + p.x * crop.size) / videoW,
+                y: (crop.sy + p.y * crop.size) / videoH,
+                z: p.z * (crop.size / videoW),
+              }))
+              mappedFaces.push({ idx: i, cropLm: clm, fullLm: flm, head: computeHeadBounds(flm, i) })
+            }
+            this.detectedHeads = mappedFaces.map(f => f.head)
+            const matchedHead = matchLockedHead(this.detectedHeads, this.lockAnchor)
+            const matched = matchedHead ? mappedFaces.find(f => f.idx === matchedHead.index) : undefined
+            if (matched && allBs[matched.idx]?.categories) {
+              this.cropMissFrames = 0
+              trackingLm = matched.cropLm
+              previewLm = matched.fullLm
+              trackingBs = allBs[matched.idx].categories
+              trackingAspect = 1.0
+              this.activeHeadIndex = matched.idx
+              // Smoothly glide the zoom crop anchor with natural head movement
+              const a = 0.28
+              this.lockAnchor = {
+                cx: this.lockAnchor.cx + (matched.head.cx - this.lockAnchor.cx) * a,
+                cy: this.lockAnchor.cy + (matched.head.cy - this.lockAnchor.cy) * a,
+                size: this.lockAnchor.size + (matched.head.size - this.lockAnchor.size) * 0.18,
+              }
+            } else {
+              this.cropMissFrames += 1
+            }
+          }
+        } else {
+          // Full-frame multi-head detection (supports up to 4 heads simultaneously)
+          const res = this.landmarker.detectForVideo(this.video, ts)
+          const allLm = res.faceLandmarks ?? []
+          const allBs = res.faceBlendshapes ?? []
+          const heads: DetectedHead[] = []
+          for (let i = 0; i < allLm.length; i += 1) {
+            if (allLm[i] && allLm[i].length >= 468) {
+              heads.push(computeHeadBounds(allLm[i], i))
+            }
+          }
+          this.detectedHeads = heads
+
+          if (this.pendingScanClick) {
+            const clicked = pickHeadAtPoint(heads, this.pendingScanClick.x, this.pendingScanClick.y)
+            this.pendingScanClick = null
+            if (clicked) {
+              this.headLocked = true
+              this.lockAnchor = { cx: clicked.cx, cy: clicked.cy, size: clicked.size }
+              this.cropMissFrames = 0
+              this.recenter()
+            }
+          }
+
+          let chosen: DetectedHead | null = null
+          if (this.headLocked && this.lockAnchor) {
+            chosen = matchLockedHead(heads, this.lockAnchor)
+            if (chosen) {
+              this.cropMissFrames = 0
+              this.lockAnchor = { cx: chosen.cx, cy: chosen.cy, size: chosen.size }
+            }
+          } else if (heads.length > 0) {
+            // Unlocked default: track the most prominent centered face until user clicks a specific head
+            chosen = [...heads].sort((a, b) => b.size - a.size)[0]
+          }
+
+          if (chosen && allLm[chosen.index] && allBs[chosen.index]?.categories) {
+            trackingLm = allLm[chosen.index]
+            previewLm = allLm[chosen.index]
+            trackingBs = allBs[chosen.index].categories
+            trackingAspect = videoAspect
+            this.activeHeadIndex = chosen.index
+          }
+        }
+
+        if (trackingLm && previewLm && trackingBs && trackingLm.length >= 468) {
           this.faceDetected = true
-          this.lastLandmarks = lm
-          const aspect = this.video.videoWidth > 0 && this.video.videoHeight > 0 ? this.video.videoWidth / this.video.videoHeight : 4 / 3
-          const sample = this.processFrame(lm, bs, detectDt, aspect)
+          this.lastLandmarks = previewLm
+          const sample = this.processFrame(trackingLm, trackingBs, detectDt, trackingAspect)
           const rThresh = Math.max(0.1, Math.min(0.85, CONFIG.eye.rightWinkThreshold))
           const lThresh = Math.max(0.1, Math.min(0.85, CONFIG.eye.leftWinkThreshold))
           const holdSecs = Math.max(0.05, Math.min(0.8, CONFIG.eye.winkHoldSeconds))
@@ -702,6 +980,9 @@ export class EyeTracker {
           }
         } else {
           this.faceDetected = false
+          if (this.headLocked) {
+            this.statusText = 'LOCKED HEAD LOST — WAITING'
+          }
         }
       } catch {
         this.faceDetected = false
@@ -820,6 +1101,9 @@ export class EyeTracker {
               ? 'LOOK U'
               : 'STRAIGHT'
     this.statusText = `${activeTurn} · Y:${yStr} P:${pStr}`
+    if (this.headLocked) {
+      this.statusText = `LOCK · ${activeTurn} · Y:${yStr} P:${pStr}`
+    }
 
     return {
       headYawDeg: this.filteredYawDeg,
@@ -853,10 +1137,10 @@ export class EyeTracker {
     const turning = this.calibrated && (this.state.turnDirX !== 0 || this.state.turnDirY !== 0)
 
     ctx.strokeStyle = !this.calibrated
-      ? 'rgba(230, 180, 80, 0.78)'
+      ? 'rgba(59, 156, 255, 0.78)'
       : turning
-        ? 'rgba(230, 180, 80, 0.9)'
-        : 'rgba(142, 166, 124, 0.65)'
+        ? 'rgba(59, 156, 255, 0.9)'
+        : 'rgba(142, 166, 124, 0.5)'
     ctx.lineWidth = turning ? 1.6 : 1.2
     ctx.strokeRect(w * 0.5 - boxW * 0.5, h * 0.5 - boxH * 0.5, boxW, boxH)
 
@@ -870,6 +1154,37 @@ export class EyeTracker {
     ctx.lineTo(w, h * 0.5)
     ctx.stroke()
 
+    // Draw detected head boxes (dashed = clickable candidate, solid blue corner-brackets = locked zoomed head)
+    for (const head of this.detectedHeads) {
+      const bx = head.minX * w
+      const by = head.minY * h
+      const bw = head.width * w
+      const bh = head.height * h
+      const isLockedHead = this.headLocked && head.index === this.activeHeadIndex
+      if (isLockedHead) {
+        ctx.strokeStyle = '#3b9cff'
+        ctx.lineWidth = 2
+        const corner = Math.max(8, Math.min(14, bw * 0.25))
+        ctx.beginPath()
+        // Top-left
+        ctx.moveTo(bx, by + corner); ctx.lineTo(bx, by); ctx.lineTo(bx + corner, by)
+        // Top-right
+        ctx.moveTo(bx + bw - corner, by); ctx.lineTo(bx + bw, by); ctx.lineTo(bx + bw, by + corner)
+        // Bottom-left
+        ctx.moveTo(bx, by + bh - corner); ctx.lineTo(bx, by + bh); ctx.lineTo(bx + corner, by + bh)
+        // Bottom-right
+        ctx.moveTo(bx + bw - corner, by + bh); ctx.lineTo(bx + bw, by + bh); ctx.lineTo(bx + bw, by + bh - corner)
+        ctx.stroke()
+      } else {
+        ctx.save()
+        ctx.setLineDash([4, 3])
+        ctx.strokeStyle = head.index === this.activeHeadIndex ? 'rgba(228, 230, 220, 0.8)' : 'rgba(228, 230, 220, 0.45)'
+        ctx.lineWidth = 1.1
+        ctx.strokeRect(bx, by, bw, bh)
+        ctx.restore()
+      }
+    }
+
     if (this.faceDetected && this.lastLandmarks) {
       const lm = this.lastLandmarks
       const dot = (idx: number, color: string, r: number) => {
@@ -880,10 +1195,10 @@ export class EyeTracker {
         ctx.arc((1 - p.x) * w, p.y * h, r, 0, Math.PI * 2)
         ctx.fill()
       }
-      dot(1, '#e6b450', 2.4)
-      dot(468, this.winkFlash > 0.1 ? '#ff5a36' : '#d8dacd', 2.2)
-      dot(473, this.leftWinkFlash > 0.1 ? '#58b8e6' : '#d8dacd', 2.2)
-      const lipColor = this.state.mouthOpen ? '#8ea67c' : '#ff5a36'
+      dot(1, '#3b9cff', 2.4)
+      dot(468, this.winkFlash > 0.1 ? '#ff3232' : '#d8dacd', 2.2)
+      dot(473, this.leftWinkFlash > 0.1 ? '#3b9cff' : '#d8dacd', 2.2)
+      const lipColor = this.state.mouthOpen ? '#8ea67c' : '#ff3232'
       dot(13, lipColor, 2.0)
       dot(14, lipColor, 2.0)
     }
@@ -892,7 +1207,7 @@ export class EyeTracker {
       const prog = Math.min(1, this.calibYawSamples.length / CALIB_TARGET_SAMPLES)
       ctx.fillStyle = 'rgba(15, 17, 14, 0.72)'
       ctx.fillRect(8, h - 22, w - 16, 14)
-      ctx.fillStyle = '#e6b450'
+      ctx.fillStyle = '#3b9cff'
       ctx.fillRect(10, h - 20, (w - 20) * Math.max(0.08, prog), 10)
       ctx.fillStyle = '#f2f2ea'
       ctx.font = 'bold 9px monospace'
@@ -906,7 +1221,7 @@ export class EyeTracker {
     const ny = Math.max(-1, Math.min(1, this.filteredPitchDeg / maxDeg))
     const gx = w * 0.5 + nx * (w * 0.41)
     const gy = h * 0.5 + ny * (h * 0.41)
-    const dotColor = this.winkFlash > 0.15 ? '#ff5a36' : turning ? '#e6b450' : '#8ea67c'
+    const dotColor = this.winkFlash > 0.15 ? '#ff3232' : turning ? '#3b9cff' : '#8ea67c'
 
     ctx.strokeStyle = dotColor
     ctx.lineWidth = 1.5
@@ -922,22 +1237,38 @@ export class EyeTracker {
 
     // Threshold degree badge in top-left of PiP
     ctx.fillStyle = 'rgba(15, 17, 14, 0.65)'
-    ctx.fillRect(4, 4, 42, 13)
-    ctx.fillStyle = '#ced2c6'
+    ctx.fillRect(4, 4, this.headLocked ? 82 : 42, 13)
+    ctx.fillStyle = this.headLocked ? '#3b9cff' : '#ced2c6'
     ctx.font = 'bold 9px monospace'
     ctx.textAlign = 'left'
-    ctx.fillText(`±${Math.round(CONFIG.eye.headTurnAngleDeg)}°`, 8, 13)
+    ctx.fillText(this.headLocked ? `LOCK ±${Math.round(CONFIG.eye.headTurnAngleDeg)}°` : `±${Math.round(CONFIG.eye.headTurnAngleDeg)}°`, 8, 13)
+
+    // Subtle bottom prompt when unlocked so user knows they can click any head to lock
+    if (!this.headLocked && this.detectedHeads.length > 0) {
+      ctx.fillStyle = 'rgba(15, 17, 14, 0.65)'
+      ctx.fillRect(4, h - 17, w - 8, 13)
+      ctx.fillStyle = '#ced2c6'
+      ctx.font = 'bold 8px monospace'
+      ctx.textAlign = 'center'
+      ctx.fillText(
+        this.detectedHeads.length > 1
+          ? `${this.detectedHeads.length} HEADS — CLICK HEAD TO LOCK`
+          : 'CLICK HEAD TO LOCK & ZOOM',
+        w * 0.5,
+        h - 8,
+      )
+    }
 
     // Bold WINK! flash pill in top-right whenever a wink interaction triggers
     if (this.winkFlash > 0.08) {
-      ctx.fillStyle = '#ff5a36'
+      ctx.fillStyle = '#ff3232'
       ctx.fillRect(w - 46, 4, 42, 14)
       ctx.fillStyle = '#0f110e'
       ctx.font = 'bold 9px monospace'
       ctx.textAlign = 'center'
       ctx.fillText('WINK!', w - 25, 14)
     } else if (this.leftWinkFlash > 0.08) {
-      ctx.fillStyle = '#58b8e6'
+      ctx.fillStyle = '#3b9cff'
       ctx.fillRect(w - 50, 4, 46, 14)
       ctx.fillStyle = '#0f110e'
       ctx.font = 'bold 9px monospace'
@@ -947,7 +1278,7 @@ export class EyeTracker {
       const bw = 52
       ctx.fillStyle = 'rgba(15, 17, 14, 0.78)'
       ctx.fillRect(w - bw - 4, 4, bw, 14)
-      ctx.fillStyle = '#e6b450'
+      ctx.fillStyle = '#ff3232'
       ctx.fillRect(w - bw - 3, 5, (bw - 2) * this.state.rightWinkProgress, 12)
       ctx.fillStyle = '#f2f2ea'
       ctx.font = 'bold 8px monospace'
@@ -957,7 +1288,7 @@ export class EyeTracker {
       const bw = 52
       ctx.fillStyle = 'rgba(15, 17, 14, 0.78)'
       ctx.fillRect(w - bw - 4, 4, bw, 14)
-      ctx.fillStyle = '#58b8e6'
+      ctx.fillStyle = '#3b9cff'
       ctx.fillRect(w - bw - 3, 5, (bw - 2) * this.state.leftWinkProgress, 12)
       ctx.fillStyle = '#f2f2ea'
       ctx.font = 'bold 8px monospace'
@@ -985,6 +1316,8 @@ export class EyeTracker {
       winkFlash: this.winkFlash,
       calibrated: this.calibrated,
       calibrationProgress: this.calibrated ? 1 : Math.min(1, this.calibYawSamples.length / CALIB_TARGET_SAMPLES),
+      headLocked: this.headLocked,
+      detectedHeadCount: this.detectedHeads.length,
     }
   }
 

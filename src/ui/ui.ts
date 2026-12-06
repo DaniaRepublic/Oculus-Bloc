@@ -17,6 +17,8 @@ export type UiActions = {
   quit(): void
   toggleEye(): void
   recenterEye(): void
+  selectHead(normX: number, normY: number): void
+  unlockHead(): void
   executeRobots(): void
   clearRobot(): void
   settings(patch: Partial<SaveData>): void
@@ -56,6 +58,16 @@ export class Ui {
     this.root.innerHTML = this.template()
     this.root.addEventListener('click', e => this.onClick(e))
     this.root.addEventListener('input', e => this.onInput(e))
+    this.previewCanvas?.addEventListener('click', e => {
+      e.stopPropagation()
+      const canvas = this.previewCanvas
+      if (!canvas) return
+      const rect = canvas.getBoundingClientRect()
+      if (rect.width <= 0 || rect.height <= 0) return
+      const nx = (e.clientX - rect.left) / rect.width
+      const ny = (e.clientY - rect.top) / rect.height
+      this.actions.selectHead(nx, ny)
+    })
     this.root.addEventListener('focusin', e => {
       if ((e.target as HTMLElement).matches('.btn, .seg button, .toggle')) this.audio.play('ui')
     })
@@ -213,6 +225,7 @@ export class Ui {
     const pip = this.q<HTMLElement>('.eye-pip')
     pip.classList.toggle('is-hidden', !this.save.data.showTelemetry)
     pip.classList.toggle('is-live', eyeLive)
+    pip.classList.toggle('is-head-locked', eyeLive && snap.eye.headLocked)
     pip.classList.toggle('is-mouth-open', snap.mouthOpen)
     this.set('eyeStatus', snap.eye.statusText)
     this.q<HTMLElement>('.meter-mouth i').style.transform = `scaleX(${Math.min(1, snap.eye.mouthScore * 1.8)})`
@@ -395,6 +408,9 @@ export class Ui {
         break
       case 'recenter-eye':
         this.actions.recenterEye()
+        break
+      case 'unlock-head':
+        this.actions.unlockHead()
         break
       case 'execute-robots':
         this.actions.executeRobots()
@@ -622,10 +638,13 @@ export class Ui {
   <div class="eye-pip">
     <div class="eye-pip-head">
       <span class="eye-pip-title">OCULAR TELEMETRY</span>
-      <button class="eye-pip-recenter" data-action="recenter-eye" data-i18n="hud.recenter"></button>
+      <div class="eye-pip-actions">
+        <button class="eye-pip-unlock" data-action="unlock-head" data-i18n="hud.unlockHead"></button>
+        <button class="eye-pip-recenter" data-action="recenter-eye" data-i18n="hud.recenter"></button>
+      </div>
     </div>
     <div class="eye-pip-frame">
-      <canvas class="eye-pip-canvas" width="168" height="108"></canvas>
+      <canvas class="eye-pip-canvas" width="204" height="132"></canvas>
       <div class="eye-pip-standby">
         <span>[V] ENABLE WEBCAM</span>
         <small>[G] GAZE SIM · [SPACE] WALK · [E] WINK</small>

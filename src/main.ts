@@ -106,6 +106,21 @@ async function boot(): Promise<void> {
       eyeTracker.recenter()
       if (game?.mode === 'playing') ui.banner('LOOK AT CENTER — RECENTERING OCULAR NEUTRAL...')
     },
+    selectHead: (nx, ny) => {
+      if (!eyeTracker.isActive) return
+      if (eyeTracker.selectHeadAt(nx, ny)) {
+        audio.play('ui')
+        if (game?.mode === 'playing') ui.banner('HEAD LOCKED — ZOOM TRACKING & CALIBRATING...')
+      } else if (game?.mode === 'playing') {
+        ui.banner('NO HEAD AT CLICK — CLICK INSIDE A DETECTED HEAD BOX')
+      }
+    },
+    unlockHead: () => {
+      if (!eyeTracker.isActive) return
+      eyeTracker.unlockHead()
+      audio.play('ui')
+      if (game?.mode === 'playing') ui.banner('HEAD UNLOCKED — CLICK ANY HEAD TO LOCK')
+    },
     executeRobots: () => game?.executeLevelRobots(),
     clearRobot: () => game?.clearActiveRobot(),
     settings: patch => {

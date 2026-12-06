@@ -2,10 +2,14 @@ import { describe, expect, it } from 'vitest'
 import {
   calibrateEyeClosure,
   computeHeadAngles,
+  computeHeadBounds,
+  computeLockedCropRegion,
   createEyeSignalState,
   evaluateFaceSignals,
   isBenignMediaPipeLog,
+  matchLockedHead,
   OneEuroFilter,
+  pickHeadAtPoint,
   type EyeSignalParams,
   type FacePoint,
 } from '../src/engine/eyeTracker'
@@ -231,5 +235,35 @@ describe('Oculus Bloc — Head-Angle Turning (25 deg constant speed) & Sensitive
     expect(maxJitter).toBeLessThan(1.5)
     expect(isBenignMediaPipeLog(['INFO: Created TensorFlow Lite XNNPACK delegate for CPU.'])).toBe(true)
     expect(isBenignMediaPipeLog(['TypeError: real failure'])).toBe(false)
+  })
+
+  it('detects multiple heads, locks clicked head, refuses jumping to distant faces, and computes 1:1 square zoom crop', () => {
+    // Face A on left side of mirrored preview (raw x ~ 0.75 -> mirrored cx ~ 0.25)
+    const lmA = makeSyntheticHead(0, 0).map(p => ({ x: p.x + 0.24, y: p.y, z: p.z }))
+    // Face B on right side of mirrored preview (raw x ~ 0.25 -> mirrored cx ~ 0.75)
+    const lmB = makeSyntheticHead(0, 0).map(p => ({ x: p.x - 0.24, y: p.y, z: p.z }))
+    const headA = computeHeadBounds(lmA, 0)
+    const headB = computeHeadBounds(lmB, 1)
+    expect(headA.cx).toBeLessThan(0.35)
+    expect(headB.cx).toBeGreaterThan(0.65)
+
+    // Clicking on Face B selects Face B cleanly
+    const clicked = pickHeadAtPoint([headA, headB], headB.cx, headB.cy)
+    expect(clicked?.index).toBe(1)
+
+    // Sticky lock follows Face B even as it shifts slightly, and NEVER jumps to Face A if Face B leaves frame
+    const anchor = { cx: headB.cx, cy: headB.cy, size: headB.size }
+    const movedB = { ...headB, cx: headB.cx - 0.06, cy: headB.cy + 0.03 }
+    expect(matchLockedHead([headA, movedB], anchor)?.index).toBe(1)
+    expect(matchLockedHead([headA], anchor)).toBeNull()
+
+    // Zoomed crop region is strictly 1:1 square and bounded inside video frame
+    const crop = computeLockedCropRegion(anchor, 640, 480)
+    expect(crop.size).toBeGreaterThanOrEqual(192)
+    expect(crop.size).toBeLessThanOrEqual(480)
+    expect(crop.sx).toBeGreaterThanOrEqual(0)
+    expect(crop.sy).toBeGreaterThanOrEqual(0)
+    expect(crop.sx + crop.size).toBeLessThanOrEqual(640)
+    expect(crop.sy + crop.size).toBeLessThanOrEqual(480)
   })
 })

@@ -93,12 +93,12 @@ export const LEVELS: Record<LevelNumber, LevelInfo> = {
 }
 
 export const SOCKET_ACCEPT: Record<SocketId, { expected: ObjectId; name: string; expectedName: string }> = {
-  sock_l1_amber: { expected: 'obj_l1_amber', name: 'AMBER SOCKET', expectedName: 'AMBER CORE' },
-  sock_l2_west: { expected: 'obj_l2_crimson', name: 'WEST CRIMSON SOCKET', expectedName: 'CRIMSON WEIGHT' },
-  sock_l2_east: { expected: 'obj_l2_amber', name: 'EAST AMBER SOCKET', expectedName: 'AMBER CORE' },
+  sock_l1_amber: { expected: 'obj_l1_amber', name: 'BLUE SOCKET', expectedName: 'BLUE CORE' },
+  sock_l2_west: { expected: 'obj_l2_crimson', name: 'WEST RED SOCKET', expectedName: 'RED WEIGHT' },
+  sock_l2_east: { expected: 'obj_l2_amber', name: 'EAST BLUE SOCKET', expectedName: 'BLUE CORE' },
   sock_l3_focus: { expected: 'obj_l3_prism', name: 'CENTRAL PRISM SOCKET', expectedName: 'OCULAR PRISM' },
-  sock_l4_beacon_w: { expected: 'obj_l4_relic_w', name: 'WEST BEACON SOCKET', expectedName: 'WEST ASH RELIC' },
-  sock_l4_beacon_e: { expected: 'obj_l4_relic_e', name: 'EAST BEACON SOCKET', expectedName: 'EAST ASH RELIC' },
+  sock_l4_beacon_w: { expected: 'obj_l4_relic_w', name: 'WEST BLUE BEACON', expectedName: 'WEST BLUE RELIC' },
+  sock_l4_beacon_e: { expected: 'obj_l4_relic_e', name: 'EAST RED BEACON', expectedName: 'EAST RED RELIC' },
 }
 
 export const LEVEL_EXIT_DOOR: Record<1 | 2 | 3, { door: DoorId; sealBelowZ: number; nextLevel: LevelNumber }> = {
@@ -460,18 +460,18 @@ export function currentObjective(run: RunState): string {
 
   if (run.level === 1) {
     if (run.doors.door_level_1 === 'open') return 'DOOR 01 OPEN — WALK THROUGH INTO LEVEL 02'
-    return 'TEACH UNIT-01: AMBER CORE -> AMBER SOCKET -> GATE LEVER'
+    return 'TEACH UNIT-01: BLUE CORE -> BLUE SOCKET -> GATE LEVER'
   }
   if (run.level === 2) {
     if (run.doors.door_level_2 === 'open') return 'DOOR 02 OPEN — WALK THROUGH INTO LEVEL 03'
-    return 'TEACH UNIT-01 & UNIT-02: SORT AMBER & CRIMSON CORES + PULL SYNC LEVER'
+    return 'TEACH UNIT-01 & UNIT-02: SORT BLUE & RED CORES + PULL SYNC LEVER'
   }
   if (run.level === 3) {
     if (run.doors.door_level_3 === 'open') return 'EXTERIOR GATE OPEN — STEP OUT ONTO THE BARREN PLATEAU'
     return 'TEACH UNIT-01 (PRISM -> FOCUS SOCKET) & UNIT-02 (ALPHA -> BETA -> GAMMA)'
   }
   if (!isObeliskUnlocked(run)) {
-    return 'TEACH UNIT-01 & UNIT-02 TO PLACE BOTH ASH RELICS ON THE BARREN BEACONS'
+    return 'TEACH UNIT-01 & UNIT-02: PLACE BLUE & RED RELICS ON MATCHING BEACONS'
   }
   return 'APPROACH THE MINISTRY OBELISK & WINK RIGHT EYE TO AWAKEN'
 }
