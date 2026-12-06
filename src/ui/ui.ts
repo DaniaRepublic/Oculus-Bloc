@@ -169,7 +169,10 @@ export class Ui {
 
     const pill = this.q<HTMLElement>('.hud-locomotion')
     const eyeLive = snap.eye.status === 'active'
-    if (snap.mouthOpen) {
+    if (eyeLive && !snap.eye.calibrated) {
+      pill.dataset.state = 'standby'
+      this.set('locoText', this.i18n.t('hud.calibrating'))
+    } else if (snap.mouthOpen) {
       pill.dataset.state = 'halted'
       this.set('locoText', this.i18n.t('hud.halted'))
     } else if (eyeLive || snap.gazeSimMode) {
@@ -644,6 +647,7 @@ export class Ui {
       <fieldset><legend data-i18n="settings.controls"></legend>
         ${range('sensitivity', 'settings.sensitivity', 0.2, 3, 0.1)}
         ${toggle('invertY', 'settings.invertY')}
+        ${toggle('invertEyeX', 'settings.invertEyeX')}
         ${toggle('swapWinkEye', 'settings.swapWinkEye')}
         ${toggle('gazeSimMode', 'settings.gazeSimMode')}
       </fieldset>

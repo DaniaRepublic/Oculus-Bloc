@@ -19,6 +19,8 @@ export type SaveData = {
   tutorialDone: boolean
   /** Swap left/right wink eye detection if camera feed orientation differs. */
   swapWinkEye: boolean
+  /** Flip horizontal gaze left/right for pre-mirrored virtual webcams. */
+  invertEyeX: boolean
   /** Show compact ocular telemetry monitor in HUD. */
   showTelemetry: boolean
   /** Desktop gaze-walk simulation mode when webcam is off. */
@@ -43,6 +45,7 @@ export function defaultSave(): SaveData {
     reducedMotion: false,
     tutorialDone: false,
     swapWinkEye: false,
+    invertEyeX: false,
     showTelemetry: true,
     gazeSimMode: false,
     playerName: 'OBSERVER',
@@ -78,6 +81,7 @@ export function parseSave(raw: string | null): SaveData {
     reducedMotion: data.reducedMotion === true,
     tutorialDone: data.tutorialDone === true,
     swapWinkEye: data.swapWinkEye === true,
+    invertEyeX: data.invertEyeX === true,
     showTelemetry: data.showTelemetry !== false,
     gazeSimMode: data.gazeSimMode === true,
     playerName: typeof data.playerName === 'string' && data.playerName.trim() ? data.playerName.trim().slice(0, 16) : base.playerName,

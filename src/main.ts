@@ -28,6 +28,7 @@ async function boot(): Promise<void> {
     input.invertY = d.invertY
     audio.setVolumes(d.musicVolume, d.sfxVolume, d.muted)
     eyeTracker.swapEyes = d.swapWinkEye
+    eyeTracker.invertX = d.invertEyeX
     if (game) {
       game.reducedMotion = d.reducedMotion
       game.gazeSimMode = d.gazeSimMode
@@ -49,7 +50,7 @@ async function boot(): Promise<void> {
     ui.setEyeStatus(eyeTracker.status, eyeTracker.statusText)
     if (ok) {
       input.method = 'eye'
-      if (game?.mode === 'playing') ui.banner('OCULAR TRACKING LIVE — CLOSE MOUTH TO WALK')
+      if (game?.mode === 'playing') ui.banner('LOOK AT CENTER — CALIBRATING OCULAR TRACKING...')
     } else if (game?.mode === 'playing') {
       ui.banner(eyeTracker.statusText.toUpperCase())
     }
@@ -62,7 +63,12 @@ async function boot(): Promise<void> {
     game.start(tutorial)
     ui.show('hud')
     loop.resetAccumulator()
-    if (!eyeTracker.isActive) input.lockPointer()
+    if (eyeTracker.isActive) {
+      eyeTracker.recenter()
+      ui.banner('LOOK AT CENTER — CALIBRATING OCULAR TRACKING...')
+    } else {
+      input.lockPointer()
+    }
   }
 
   const pause = () => {
@@ -92,7 +98,7 @@ async function boot(): Promise<void> {
     toggleEye: () => void toggleEye(),
     recenterEye: () => {
       eyeTracker.recenter()
-      if (game?.mode === 'playing') ui.banner('OCULAR NEUTRAL RECENTERED')
+      if (game?.mode === 'playing') ui.banner('LOOK AT CENTER — RECENTERING OCULAR NEUTRAL...')
     },
     executeRobots: () => game?.executeLevelRobots(),
     clearRobot: () => game?.clearActiveRobot(),

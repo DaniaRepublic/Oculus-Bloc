@@ -17,9 +17,9 @@ export const DEFAULT_CONFIG = {
   },
   eye: {
     /** Maximum angular turn speed (rad/s) at full gaze deflection. */
-    gazeSpeed: 1.85,
+    gazeSpeed: 1.35,
     /** Central gaze deadzone so looking straight forward walks steadily without drift. */
-    gazeDeadzone: 0.14,
+    gazeDeadzone: 0.22,
     /** Mouth openness score above which walking immediately stops for free observation. */
     mouthOpenThreshold: 0.2,
     /** Right-eye closure score required to register an interaction wink. */

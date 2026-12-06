@@ -266,7 +266,7 @@ export class Game {
 
     if (recenterPressed) {
       this.eyeTracker.recenter()
-      if (playing) this.hooks.banner('OCULAR NEUTRAL RECENTERED')
+      if (playing) this.hooks.banner('LOOK AT CENTER — RECENTERING OCULAR NEUTRAL...')
     }
     if (toggleSimPressed && playing) {
       this.gazeSimMode = !this.gazeSimMode
@@ -280,8 +280,8 @@ export class Game {
 
     if (playing) {
       const eye = this.eyeTracker.telemetry()
-      const eyeWalking = this.eyeTracker.isActive && eye.faceDetected && eye.walking
-      const eyeMouthOpen = this.eyeTracker.isActive && eye.faceDetected && eye.mouthOpen
+      const eyeWalking = this.eyeTracker.isActive && eye.calibrated && eye.faceDetected && eye.walking
+      const eyeMouthOpen = this.eyeTracker.isActive && eye.calibrated && eye.faceDetected && eye.mouthOpen
       const manualMouthHold = this.input.held('mouthHold')
       const mouthOpen = eyeMouthOpen || manualMouthHold
 
