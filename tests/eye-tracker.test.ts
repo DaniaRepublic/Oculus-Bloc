@@ -12,10 +12,10 @@ import {
 const PARAMS: EyeSignalParams = {
   mouthOpenThreshold: 0.24,
   mouthCloseThreshold: 0.14,
-  winkThreshold: 0.2,
+  winkThreshold: 0.4,
   otherEyeMax: 0.65,
-  winkMinSeparation: 0.07,
-  winkHoldSeconds: 0.02,
+  winkMinSeparation: 0.14,
+  winkHoldSeconds: 0.01,
   winkCooldownSeconds: 0.38,
   headTurnAngleDeg: 25,
   turnHysteresisDeg: 2.5,
@@ -125,25 +125,42 @@ describe('Oculus Bloc — Head-Angle Turning (25 deg constant speed) & Sensitive
     expect(st.turnDirY).toBe(1)
   })
 
-  it('detects soft/quick right-eye winks reliably at lowered threshold while rejecting two-eye blinks', () => {
+  it('detects right-eye interact winks and left-eye reset winks at 0.40 threshold while rejecting two-eye blinks', () => {
     let st = createEyeSignalState()
-    // Simultaneous two-eye blink must NEVER fire interact!
+    // Simultaneous two-eye blink must NEVER fire either right or left wink!
     st = evaluateFaceSignals(st, { headYawDeg: 0, headPitchDeg: 0, mouthOpen: 0.04, leftEyeBlink: 0.78, rightEyeBlink: 0.8 }, 0.08, PARAMS)
     expect(st.winkTriggered).toBe(false)
+    expect(st.leftWinkTriggered).toBe(false)
 
     // Right-eye wink with strong sympathetic left-eye squint (right=0.65, left=0.40) fires crisply and freezes turn
     st = evaluateFaceSignals(st, { headYawDeg: 32, headPitchDeg: 0, mouthOpen: 0.04, leftEyeBlink: 0.4, rightEyeBlink: 0.65 }, 0.03, PARAMS)
     expect(st.winkTriggered).toBe(true)
+    expect(st.leftWinkTriggered).toBe(false)
     expect(st.turnDirX).toBe(0)
 
     // Holding closed does not re-trigger
     st = evaluateFaceSignals(st, { headYawDeg: 0, headPitchDeg: 0, mouthOpen: 0.04, leftEyeBlink: 0.4, rightEyeBlink: 0.65 }, 0.03, PARAMS)
     expect(st.winkTriggered).toBe(false)
 
-    // Opening eye re-arms and next quick soft wink fires after cooldown
+    // Below 0.40 threshold does not accidentally trigger
     st = evaluateFaceSignals(st, { headYawDeg: 0, headPitchDeg: 0, mouthOpen: 0.04, leftEyeBlink: 0.05, rightEyeBlink: 0.06 }, 0.45, PARAMS)
-    st = evaluateFaceSignals(st, { headYawDeg: 0, headPitchDeg: 0, mouthOpen: 0.04, leftEyeBlink: 0.08, rightEyeBlink: 0.24 }, 0.03, PARAMS)
+    st = evaluateFaceSignals(st, { headYawDeg: 0, headPitchDeg: 0, mouthOpen: 0.04, leftEyeBlink: 0.08, rightEyeBlink: 0.32 }, 0.03, PARAMS)
+    expect(st.winkTriggered).toBe(false)
+
+    // Right-eye wink >= 0.40 fires reliably
+    st = evaluateFaceSignals(st, { headYawDeg: 0, headPitchDeg: 0, mouthOpen: 0.04, leftEyeBlink: 0.08, rightEyeBlink: 0.45 }, 0.03, PARAMS)
     expect(st.winkTriggered).toBe(true)
+    expect(st.leftWinkTriggered).toBe(false)
+
+    // Left-eye wink >= 0.40 triggers step reset independently and freezes head turn
+    st = evaluateFaceSignals(st, { headYawDeg: -32, headPitchDeg: 0, mouthOpen: 0.04, leftEyeBlink: 0.55, rightEyeBlink: 0.12 }, 0.03, PARAMS)
+    expect(st.leftWinkTriggered).toBe(true)
+    expect(st.winkTriggered).toBe(false)
+    expect(st.turnDirX).toBe(0)
+
+    // Holding left eye closed does not double-reset
+    st = evaluateFaceSignals(st, { headYawDeg: 0, headPitchDeg: 0, mouthOpen: 0.04, leftEyeBlink: 0.55, rightEyeBlink: 0.12 }, 0.03, PARAMS)
+    expect(st.leftWinkTriggered).toBe(false)
   })
 
   it('stands still when mouth is closed and walks forward when mouth is open with hysteresis', () => {
@@ -161,15 +178,25 @@ describe('Oculus Bloc — Head-Angle Turning (25 deg constant speed) & Sensitive
     expect(st.walking).toBe(false)
   })
 
-  it('respects swapEyes for left-eye wink preference', () => {
+  it('respects swapEyes for swapped left/right wink mapping', () => {
     let st = createEyeSignalState()
     st = evaluateFaceSignals(
       st,
-      { headYawDeg: 0, headPitchDeg: 0, mouthOpen: 0.05, leftEyeBlink: 0.28, rightEyeBlink: 0.1 },
+      { headYawDeg: 0, headPitchDeg: 0, mouthOpen: 0.05, leftEyeBlink: 0.52, rightEyeBlink: 0.1 },
       0.05,
       { ...PARAMS, swapEyes: true },
     )
     expect(st.winkTriggered).toBe(true)
+    expect(st.leftWinkTriggered).toBe(false)
+
+    st = evaluateFaceSignals(
+      st,
+      { headYawDeg: 0, headPitchDeg: 0, mouthOpen: 0.05, leftEyeBlink: 0.08, rightEyeBlink: 0.55 },
+      0.05,
+      { ...PARAMS, swapEyes: true },
+    )
+    expect(st.leftWinkTriggered).toBe(true)
+    expect(st.winkTriggered).toBe(false)
   })
 
   it('suppresses jitter with OneEuroFilter and filters benign MediaPipe XNNPACK stderr chatter', () => {

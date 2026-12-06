@@ -25,8 +25,10 @@ export type SaveData = {
   headTurnAngleDeg: number
   /** Constant camera rotation speed (degrees per second) when head exceeds threshold angle. */
   headTurnSpeedDeg: number
-  /** Right-eye closure threshold for wink detection (lower = more sensitive). */
+  /** Eye closure threshold for right-eye interact & left-eye reset winks (lower = more sensitive). */
   winkThreshold: number
+  /** Internal revision for wink default migration (2 = 0.40 default). */
+  winkDefaultRev?: number
   /** Show compact ocular telemetry monitor in HUD. */
   showTelemetry: boolean
   /** Desktop gaze-walk simulation mode when webcam is off. */
@@ -54,7 +56,8 @@ export function defaultSave(): SaveData {
     invertEyeX: false,
     headTurnAngleDeg: 25,
     headTurnSpeedDeg: 45,
-    winkThreshold: 0.2,
+    winkThreshold: 0.4,
+    winkDefaultRev: 2,
     showTelemetry: true,
     gazeSimMode: false,
     playerName: 'OBSERVER',
@@ -100,9 +103,10 @@ export function parseSave(raw: string | null): SaveData {
         ? Math.min(120, Math.max(15, Math.round(data.headTurnSpeedDeg)))
         : base.headTurnSpeedDeg,
     winkThreshold:
-      typeof data.winkThreshold === 'number' && Number.isFinite(data.winkThreshold)
-        ? Math.min(0.55, Math.max(0.1, Math.round(data.winkThreshold * 100) / 100))
+      data.winkDefaultRev === 2 && typeof data.winkThreshold === 'number' && Number.isFinite(data.winkThreshold)
+        ? Math.min(0.8, Math.max(0.1, Math.round(data.winkThreshold * 100) / 100))
         : base.winkThreshold,
+    winkDefaultRev: 2,
     showTelemetry: data.showTelemetry !== false,
     gazeSimMode: data.gazeSimMode === true,
     playerName: typeof data.playerName === 'string' && data.playerName.trim() ? data.playerName.trim().slice(0, 16) : base.playerName,
@@ -129,6 +133,13 @@ export class SaveStore {
       raw = null
     }
     this.data = parseSave(raw)
+    if (raw && !raw.includes('"winkDefaultRev":2')) {
+      try {
+        this.storage?.setItem(SAVE_KEY, JSON.stringify(this.data))
+      } catch {
+        // Keep in-memory migrated value if storage is read-only.
+      }
+    }
   }
 
   update(patch: Partial<SaveData>): void {

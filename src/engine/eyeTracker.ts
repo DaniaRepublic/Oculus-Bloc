@@ -39,6 +39,9 @@ export type EyeSignalState = {
   winkHold: number
   winkCooldown: number
   winkFiredThisClose: boolean
+  leftWinkHold: number
+  leftWinkCooldown: number
+  leftWinkFiredThisClose: boolean
   /** Discrete constant-speed turn direction: -1 (left), 0 (steady), +1 (right). */
   turnDirX: -1 | 0 | 1
   /** Discrete constant-speed pitch direction: -1 (up), 0 (steady), +1 (down). */
@@ -49,6 +52,7 @@ export type EyeSignalState = {
   leftBlink: number
   rightBlink: number
   winkTriggered: boolean
+  leftWinkTriggered: boolean
 }
 
 export function createEyeSignalState(): EyeSignalState {
@@ -58,6 +62,9 @@ export function createEyeSignalState(): EyeSignalState {
     winkHold: 0,
     winkCooldown: 0,
     winkFiredThisClose: false,
+    leftWinkHold: 0,
+    leftWinkCooldown: 0,
+    leftWinkFiredThisClose: false,
     turnDirX: 0,
     turnDirY: 0,
     headYawDeg: 0,
@@ -66,6 +73,7 @@ export function createEyeSignalState(): EyeSignalState {
     leftBlink: 0,
     rightBlink: 0,
     winkTriggered: false,
+    leftWinkTriggered: false,
   }
 }
 
@@ -185,7 +193,7 @@ export function computeHeadAngles(
   const mouthOpen = Math.min(1, Math.max(jawOpen, (lipGap - 0.018) * 5.2))
 
   // 4. High-sensitivity eye closure for reliable winks: fuse blendshape + geometric Eye Aspect Ratio (EAR).
-  // 4. Pure MediaPipe neural eye-blink blendshapes (0.02-0.10 open, 0.35-0.90 closed; zero aspect/EAR bias).
+  // Pure MediaPipe neural eye-blink blendshapes (0.02-0.10 open, 0.35-0.90 closed; zero aspect/EAR bias).
   const rightEyeBlink = Math.max(0, Math.min(1, score('eyeBlinkRight')))
   const leftEyeBlink = Math.max(0, Math.min(1, score('eyeBlinkLeft')))
 
@@ -212,7 +220,7 @@ export function evaluateFaceSignals(
   dt: number,
   params: EyeSignalParams,
 ): EyeSignalState {
-  const next: EyeSignalState = { ...prev, winkTriggered: false }
+  const next: EyeSignalState = { ...prev, winkTriggered: false, leftWinkTriggered: false }
   const rightEye = params.swapEyes ? sample.leftEyeBlink : sample.rightEyeBlink
   const leftEye = params.swapEyes ? sample.rightEyeBlink : sample.leftEyeBlink
 
@@ -231,12 +239,17 @@ export function evaluateFaceSignals(
   // Flipped locomotion: mouth OPEN -> walk forward; mouth CLOSED -> stand still & observe.
   next.walking = next.mouthOpen
 
-  // Right-eye wink discrimination: low threshold + generous tolerance for natural slight squinting on the open eye.
+  // Right-eye wink (interact/teach) & left-eye wink (drop/reset robot steps), both rejecting two-eye blinks.
   next.winkCooldown = Math.max(0, prev.winkCooldown - dt)
+  next.leftWinkCooldown = Math.max(0, prev.leftWinkCooldown - dt)
   const rightWinking =
     rightEye >= params.winkThreshold &&
     leftEye <= params.otherEyeMax &&
     rightEye - leftEye >= params.winkMinSeparation
+  const leftWinking =
+    leftEye >= params.winkThreshold &&
+    rightEye <= params.otherEyeMax &&
+    leftEye - rightEye >= params.winkMinSeparation
 
   if (rightWinking) {
     next.winkHold = prev.winkHold + dt
@@ -249,6 +262,20 @@ export function evaluateFaceSignals(
     next.winkHold = 0
     if (rightEye < params.winkThreshold * 0.85 || rightEye - leftEye < params.winkMinSeparation * 0.5) {
       next.winkFiredThisClose = false
+    }
+  }
+
+  if (leftWinking) {
+    next.leftWinkHold = prev.leftWinkHold + dt
+    if (!prev.leftWinkFiredThisClose && next.leftWinkCooldown <= 0 && next.leftWinkHold >= params.winkHoldSeconds) {
+      next.leftWinkTriggered = true
+      next.leftWinkFiredThisClose = true
+      next.leftWinkCooldown = params.winkCooldownSeconds
+    }
+  } else {
+    next.leftWinkHold = 0
+    if (leftEye < params.winkThreshold * 0.85 || leftEye - rightEye < params.winkMinSeparation * 0.5) {
+      next.leftWinkFiredThisClose = false
     }
   }
 
@@ -270,7 +297,7 @@ export function evaluateFaceSignals(
     return 0
   }
 
-  if (rightWinking) {
+  if (rightWinking || leftWinking) {
     next.turnDirX = 0
     next.turnDirY = 0
   } else {
@@ -373,7 +400,9 @@ export class EyeTracker {
 
   private state: EyeSignalState = createEyeSignalState()
   private winkFlash = 0
+  private leftWinkFlash = 0
   private pendingWink = false
+  private pendingLeftWink = false
   private landmarker?: FaceLandmarkerLike
   private stream?: MediaStream
   private video?: HTMLVideoElement
@@ -512,11 +541,16 @@ export class EyeTracker {
     }
   }
 
-  /** Step tracking once per rendered frame; returns constant-speed head turn delta, walking state, and wink trigger. */
-  update(dt: number, _sensitivity: number, invertY: boolean): { lookX: number; lookY: number; walking: boolean; winked: boolean } {
+  /** Step tracking once per rendered frame; returns constant-speed head turn delta, walking state, and right/left wink triggers. */
+  update(
+    dt: number,
+    _sensitivity: number,
+    invertY: boolean,
+  ): { lookX: number; lookY: number; walking: boolean; winked: boolean; leftWinked: boolean } {
     this.winkFlash = Math.max(0, this.winkFlash - dt * 2.4)
+    this.leftWinkFlash = Math.max(0, this.leftWinkFlash - dt * 2.4)
     if (this.status !== 'active' || !this.video || !this.landmarker) {
-      return { lookX: 0, lookY: 0, walking: false, winked: false }
+      return { lookX: 0, lookY: 0, walking: false, winked: false, leftWinked: false }
     }
 
     if (this.video.readyState >= 2 && this.video.currentTime !== this.lastVideoTime) {
@@ -533,12 +567,12 @@ export class EyeTracker {
           this.lastLandmarks = lm
           const aspect = this.video.videoWidth > 0 && this.video.videoHeight > 0 ? this.video.videoWidth / this.video.videoHeight : 4 / 3
           const sample = this.processFrame(lm, bs, detectDt, aspect)
-          const winkThresh = Math.max(0.1, Math.min(0.56, CONFIG.eye.winkThreshold))
+          const winkThresh = Math.max(0.1, Math.min(0.8, CONFIG.eye.winkThreshold))
           this.state = evaluateFaceSignals(this.state, sample, detectDt, {
             mouthOpenThreshold: CONFIG.eye.mouthOpenThreshold,
             mouthCloseThreshold: Math.max(0.05, CONFIG.eye.mouthOpenThreshold - 0.06),
             winkThreshold: winkThresh,
-            otherEyeMax: 0.65,
+            otherEyeMax: Math.min(0.75, Math.max(0.6, winkThresh + 0.25)),
             winkMinSeparation: Math.max(0.06, winkThresh * 0.35),
             winkHoldSeconds: 0.01,
             winkCooldownSeconds: 0.38,
@@ -549,6 +583,10 @@ export class EyeTracker {
           if (this.calibrated && this.state.winkTriggered) {
             this.winkFlash = 1
             this.pendingWink = true
+          }
+          if (this.calibrated && this.state.leftWinkTriggered) {
+            this.leftWinkFlash = 1
+            this.pendingLeftWink = true
           }
         } else {
           this.faceDetected = false
@@ -561,10 +599,12 @@ export class EyeTracker {
 
     const winked = this.pendingWink
     this.pendingWink = false
+    const leftWinked = this.pendingLeftWink
+    this.pendingLeftWink = false
     if (!this.faceDetected || !this.calibrated) {
       this.rampX = 0
       this.rampY = 0
-      return { lookX: 0, lookY: 0, walking: false, winked: false }
+      return { lookX: 0, lookY: 0, walking: false, winked: false, leftWinked: false }
     }
 
     // Brief 90ms ease-in/out ramp into exact constant rotation speed so starting/stopping turns feels silky, never jerky.
@@ -580,6 +620,7 @@ export class EyeTracker {
       lookY: this.rampY * constRadPerSec * 0.8 * (invertY ? -1 : 1) * dt,
       walking: this.state.walking,
       winked,
+      leftWinked,
     }
   }
 
@@ -701,7 +742,7 @@ export class EyeTracker {
       }
       dot(1, '#e6b450', 2.4)
       dot(468, this.winkFlash > 0.1 ? '#ff5a36' : '#d8dacd', 2.2)
-      dot(473, '#d8dacd', 2.2)
+      dot(473, this.leftWinkFlash > 0.1 ? '#58b8e6' : '#d8dacd', 2.2)
       const lipColor = this.state.mouthOpen ? '#8ea67c' : '#ff5a36'
       dot(13, lipColor, 2.0)
       dot(14, lipColor, 2.0)
@@ -755,6 +796,13 @@ export class EyeTracker {
       ctx.font = 'bold 9px monospace'
       ctx.textAlign = 'center'
       ctx.fillText('WINK!', w - 25, 14)
+    } else if (this.leftWinkFlash > 0.08) {
+      ctx.fillStyle = '#58b8e6'
+      ctx.fillRect(w - 50, 4, 46, 14)
+      ctx.fillStyle = '#0f110e'
+      ctx.font = 'bold 9px monospace'
+      ctx.textAlign = 'center'
+      ctx.fillText('RESET!', w - 27, 14)
     }
   }
 

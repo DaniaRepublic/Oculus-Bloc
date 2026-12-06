@@ -218,8 +218,10 @@ export class Ui {
     this.q<HTMLElement>('.meter-mouth i').style.transform = `scaleX(${Math.min(1, snap.eye.mouthScore * 1.8)})`
     this.q<HTMLElement>('.meter-wink i').style.transform = `scaleX(${Math.min(1, snap.eye.rightBlink)})`
     this.q<HTMLElement>('.meter-left i').style.transform = `scaleX(${Math.min(1, snap.eye.leftBlink)})`
-    const winkTick = this.root.querySelector<HTMLElement>('.meter-wink .meter-tick')
-    if (winkTick) winkTick.style.left = `${Math.min(100, Math.max(0, CONFIG.eye.winkThreshold * 100))}%`
+    const tickPct = `${Math.min(100, Math.max(0, CONFIG.eye.winkThreshold * 100))}%`
+    for (const tick of this.root.querySelectorAll<HTMLElement>('.meter-wink .meter-tick, .meter-left .meter-tick')) {
+      tick.style.left = tickPct
+    }
 
     const camBtn = this.q<HTMLElement>('[data-action="toggle-eye"]')
     camBtn.classList.toggle('is-live', eyeLive)
@@ -549,7 +551,7 @@ export class Ui {
     <div class="title-controls-strip">
       <div><b>OPEN MOUTH / SPACE</b><span>Walk forward</span></div>
       <div><b>CLOSE MOUTH</b><span>Stand still &amp; turn head</span></div>
-      <div><b>WINK RIGHT EYE / E</b><span>Teach robots &amp; interact</span></div>
+      <div><b>R-WINK [E] · L-WINK [Q]</b><span>Interact / Reset steps</span></div>
     </div>
     <nav class="menu">
       <button data-nav class="btn btn-primary" data-action="play"><span data-i18n="menu.play"></span></button>
@@ -629,7 +631,7 @@ export class Ui {
     <div class="eye-meters">
       <div class="meter meter-mouth"><label>MOUTH</label><span><i></i></span></div>
       <div class="meter meter-wink"><label>R-WINK</label><span><i></i><b class="meter-tick"></b></span></div>
-      <div class="meter meter-left"><label>L-EYE</label><span><i></i></span></div>
+      <div class="meter meter-left"><label>L-WINK</label><span><i></i><b class="meter-tick"></b></span></div>
     </div>
     <div class="eye-pip-foot" data-slot="eyeStatus">Camera standby</div>
   </div>
@@ -669,7 +671,7 @@ export class Ui {
       <fieldset><legend data-i18n="settings.controls"></legend>
         ${range('headTurnAngleDeg', 'settings.headTurnAngle', 10, 45, 1, true)}
         ${range('headTurnSpeedDeg', 'settings.headTurnSpeed', 15, 120, 5, true)}
-        ${range('winkThreshold', 'settings.winkThreshold', 0.1, 0.55, 0.02, true)}
+        ${range('winkThreshold', 'settings.winkThreshold', 0.1, 0.8, 0.02, true)}
         ${range('sensitivity', 'settings.sensitivity', 0.2, 3, 0.1)}
         ${toggle('invertY', 'settings.invertY')}
         ${toggle('invertEyeX', 'settings.invertEyeX')}

@@ -24,6 +24,7 @@ describe('save', () => {
         headTurnAngleDeg: 99,
         headTurnSpeedDeg: 5,
         winkThreshold: 0.01,
+        winkDefaultRev: 2,
         playerName: '  a very long observer callsign ',
       }),
     )
@@ -39,6 +40,11 @@ describe('save', () => {
     expect(s.headTurnSpeedDeg).toBe(15)
     expect(s.winkThreshold).toBe(0.1)
     expect(s.playerName).toBe('a very long obse')
+
+    // Legacy rev-1 saves migrate winkThreshold cleanly to new 0.40 default
+    const migrated = parseSave(JSON.stringify({ version: 1, winkThreshold: 0.2 }))
+    expect(migrated.winkThreshold).toBe(0.4)
+    expect(migrated.winkDefaultRev).toBe(2)
   })
 
   it('keeps a bounded, ordered leaderboard', () => {

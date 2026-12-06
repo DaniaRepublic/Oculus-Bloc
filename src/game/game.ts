@@ -249,11 +249,28 @@ export class Game {
   /** Clear the currently taught robot's program tape. */
   clearActiveRobot(): void {
     if (this.mode !== 'playing') return
-    const targetId = this.run.activeTeachingRobot ?? LEVELS[this.run.level].robots[0]
-    clearRobotProgram(this.run, targetId)
-    this.world.updateRobotPath(targetId, [], this.run.robots[targetId].status)
+    const levelIds = LEVELS[this.run.level].robots
+    const targets: RobotId[] = []
+    if (this.run.activeTeachingRobot) {
+      targets.push(this.run.activeTeachingRobot)
+    } else if (this.currentTarget?.kind === 'robot') {
+      targets.push(this.currentTarget.id as RobotId)
+    } else {
+      for (const id of levelIds) {
+        if (this.run.robots[id].steps.length > 0 && this.run.robots[id].status !== 'running') {
+          targets.push(id)
+        }
+      }
+      if (targets.length === 0) targets.push(levelIds[0])
+    }
+    for (const targetId of targets) {
+      clearRobotProgram(this.run, targetId)
+      this.world.updateRobotPath(targetId, [], this.run.robots[targetId].status)
+      this.world.setRobotVisualStatus(targetId, this.run.robots[targetId].status)
+    }
     this.audio.play('ui')
-    this.hooks.banner(`${this.run.robots[targetId].callsign} TAPE CLEARED`)
+    const label = targets.length > 1 ? 'ALL ROBOT STEPS' : `${this.run.robots[targets[0]].callsign} STEPS`
+    this.hooks.banner(`${label} RESET`)
   }
 
   step(dt: number): void {
@@ -360,6 +377,10 @@ export class Game {
         if (eyeStep.winked) {
           this.hooks.winkPulse()
           this.tryInteract(true)
+        }
+        if (eyeStep.leftWinked) {
+          this.hooks.winkPulse()
+          this.clearActiveRobot()
         }
       }
       const foot = this.player.interpolatedFootPosition(alpha)

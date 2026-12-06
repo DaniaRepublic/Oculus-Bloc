@@ -22,8 +22,8 @@ export const DEFAULT_CONFIG = {
     headTurnSpeedDeg: 45,
     /** Mouth openness score above which walking immediately stops for free observation. */
     mouthOpenThreshold: 0.2,
-    /** Right-eye closure score required to register an interaction wink (lower = more sensitive). */
-    winkThreshold: 0.2,
+    /** Eye closure score required to register a right-eye interact or left-eye reset wink (lower = more sensitive). */
+    winkThreshold: 0.4,
     /** Seconds of sustained gaze required to lock an Ocular Surveillance Pylon. */
     gazeLockSeconds: 1.05,
   },

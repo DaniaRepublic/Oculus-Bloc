@@ -509,7 +509,7 @@ kbd.b { border-color: var(--vermilion); color: var(--vermilion); }
 .meter-tick { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--chalk); opacity: 0.9; pointer-events: none; }
 .meter-mouth i { background: var(--sage); }
 .meter-wink i { background: var(--amber); }
-.meter-left i { background: var(--stone); }
+.meter-left i { background: #58b8e6; }
 .eye-pip-foot { font-family: var(--mono); font-size: 9px; letter-spacing: 0.06em; color: var(--stone); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .banner {
