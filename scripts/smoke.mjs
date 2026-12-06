@@ -137,7 +137,7 @@ try {
     tutRes.stages[1] !== 'walk_mouth' ||
     tutRes.stages[2] !== 'select_robot' ||
     tutRes.walkText !== 'OPEN YOUR MOUTH TO WALK' ||
-    tutRes.robotText !== 'LOOK AT ROBOT AND RIGHT WINK (hold for 0.2s to register)'
+    tutRes.robotText !== 'LOOK AT ROBOT AND RIGHT WINK (hold for 0.35s to register)'
   ) {
     throw new Error(`Tutorial step progression mismatch: ${JSON.stringify(tutRes)}`)
   }
@@ -244,7 +244,7 @@ try {
   if (
     p1Done.door !== 'open' ||
     p1Done.tutStage !== 'reset_tip' ||
-    p1Done.tutText !== 'IF YOU NEED TO RESET THE LEVEL, DO A LEFT WINK (hold for 0.2s to register)'
+    p1Done.tutText !== 'IF YOU NEED TO RESET THE LEVEL, DO A LEFT WINK (hold for 0.35s to register)'
   ) {
     throw new Error(`Puzzle 01 door/tutorial step 7 check failed: ${JSON.stringify(p1Done)}`)
   }

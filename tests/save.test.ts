@@ -26,7 +26,7 @@ describe('save', () => {
         rightWinkThreshold: 0.01,
         leftWinkThreshold: 0.99,
         winkHoldSeconds: 2.5,
-        winkDefaultRev: 5,
+        winkDefaultRev: 6,
         playerName: '  a very long observer callsign ',
       }),
     )
@@ -45,24 +45,25 @@ describe('save', () => {
     expect(s.winkHoldSeconds).toBe(0.8)
     expect(s.playerName).toBe('a very long obse')
 
-    // Legacy rev-1 saves migrate cleanly to updated ocular defaults (40°/s, R 0.30, L 0.40, 0.20s hold) & re-enable 7-step tutorial
+    // Legacy rev-1 saves migrate cleanly to updated ocular defaults (40°/s, R 0.30, L 0.50, 0.35s hold) & re-enable 7-step tutorial
     const migrated = parseSave(JSON.stringify({ version: 1, winkThreshold: 0.2, tutorialDone: true }))
     expect(migrated.headTurnSpeedDeg).toBe(40)
     expect(migrated.rightWinkThreshold).toBe(0.3)
-    expect(migrated.leftWinkThreshold).toBe(0.4)
-    expect(migrated.winkHoldSeconds).toBe(0.2)
+    expect(migrated.leftWinkThreshold).toBe(0.5)
+    expect(migrated.winkHoldSeconds).toBe(0.35)
     expect(migrated.tutorialDone).toBe(false)
-    expect(migrated.winkDefaultRev).toBe(5)
+    expect(migrated.winkDefaultRev).toBe(6)
 
-    // Rev-3 saves adopt updated turn speed & right-wink defaults while preserving custom left-wink
-    const migratedRev3 = parseSave(
-      JSON.stringify({ version: 1, winkDefaultRev: 3, headTurnSpeedDeg: 45, rightWinkThreshold: 0.4, leftWinkThreshold: 0.35 }),
+    // Rev-5 saves adopt updated left-wink (0.50) & hold (0.35s) defaults while preserving tutorialDone & right-wink
+    const migratedRev5 = parseSave(
+      JSON.stringify({ version: 1, winkDefaultRev: 5, headTurnSpeedDeg: 40, rightWinkThreshold: 0.28, leftWinkThreshold: 0.4, winkHoldSeconds: 0.2, tutorialDone: true }),
     )
-    expect(migratedRev3.headTurnSpeedDeg).toBe(40)
-    expect(migratedRev3.rightWinkThreshold).toBe(0.3)
-    expect(migratedRev3.leftWinkThreshold).toBe(0.35)
-    expect(migratedRev3.winkHoldSeconds).toBe(0.2)
-    expect(migratedRev3.winkDefaultRev).toBe(5)
+    expect(migratedRev5.headTurnSpeedDeg).toBe(40)
+    expect(migratedRev5.rightWinkThreshold).toBe(0.28)
+    expect(migratedRev5.leftWinkThreshold).toBe(0.5)
+    expect(migratedRev5.winkHoldSeconds).toBe(0.35)
+    expect(migratedRev5.tutorialDone).toBe(true)
+    expect(migratedRev5.winkDefaultRev).toBe(6)
   })
 
   it('keeps a bounded, ordered leaderboard', () => {

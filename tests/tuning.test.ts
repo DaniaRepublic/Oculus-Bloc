@@ -32,6 +32,8 @@ describe('Oculus Bloc tuning', () => {
     expect(DEFAULT_CONFIG.eye.headTurnSpeedDeg).toBe(40)
     expect(DEFAULT_CONFIG.eye.mouthOpenThreshold).toBe(0.26)
     expect(DEFAULT_CONFIG.eye.rightWinkThreshold).toBe(0.3)
+    expect(DEFAULT_CONFIG.eye.leftWinkThreshold).toBe(0.5)
+    expect(DEFAULT_CONFIG.eye.winkHoldSeconds).toBe(0.35)
   })
 
   it('updates live player movement speed and first-person camera FOV', async () => {

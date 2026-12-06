@@ -24,10 +24,10 @@ export const DEFAULT_CONFIG = {
     mouthOpenThreshold: 0.26,
     /** Right-eye closure score required to register an interact wink (lower = more sensitive). */
     rightWinkThreshold: 0.3,
-    /** Left-eye closure score required to register a step-reset wink (lower = more sensitive). */
-    leftWinkThreshold: 0.4,
+    /** Left-eye closure score required to register a level-reset wink (lower = more sensitive). */
+    leftWinkThreshold: 0.5,
     /** Sustained hold time (seconds) required to register an intentional wink (filters involuntary blinks). */
-    winkHoldSeconds: 0.2,
+    winkHoldSeconds: 0.35,
     /** Seconds of sustained gaze required to lock an Ocular Surveillance Pylon. */
     gazeLockSeconds: 1.05,
   },

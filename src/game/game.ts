@@ -511,6 +511,7 @@ export class Game {
 
   private buildTutorialPrompt(): TutorialPrompt | null {
     if (!this.tutorialActive || this.tutorialStage === 'done' || this.tutorialStage === 'wait_door') return null
+    const holdStr = `${Number(CONFIG.eye.winkHoldSeconds.toFixed(2))}s`
     switch (this.tutorialStage) {
       case 'detect_face':
         return {
@@ -548,7 +549,7 @@ export class Game {
           stage: 'select_robot',
           stepNumber: 4,
           totalSteps: 7,
-          text: 'LOOK AT ROBOT AND RIGHT WINK (hold for 0.2s to register)',
+          text: `LOOK AT ROBOT AND RIGHT WINK (hold for ${holdStr} to register)`,
           progress: null,
         }
       case 'select_item':
@@ -572,7 +573,7 @@ export class Game {
           stage: 'reset_tip',
           stepNumber: 7,
           totalSteps: 7,
-          text: 'IF YOU NEED TO RESET THE LEVEL, DO A LEFT WINK (hold for 0.2s to register)',
+          text: `IF YOU NEED TO RESET THE LEVEL, DO A LEFT WINK (hold for ${holdStr} to register)`,
           subtext: `${Math.ceil(this.tutorialResetTimer)}s`,
           progress: Math.max(0, Math.min(1, this.tutorialResetTimer / TUTORIAL_RESET_TIP_SEC)),
         }

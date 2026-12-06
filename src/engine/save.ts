@@ -31,7 +31,7 @@ export type SaveData = {
   leftWinkThreshold: number
   /** Seconds a wink must be held before registering (filters out involuntary blinks). */
   winkHoldSeconds: number
-  /** Internal revision for ocular & tutorial defaults migration (5 = 40°/s turn, R 0.30, L 0.40, 0.20s hold, 7-step tutorial). */
+  /** Internal revision for ocular & tutorial defaults migration (6 = 40°/s turn, R 0.30, L 0.50, 0.35s hold, 7-step tutorial). */
   winkDefaultRev?: number
   /** Show compact ocular telemetry monitor in HUD. */
   showTelemetry: boolean
@@ -61,9 +61,9 @@ export function defaultSave(): SaveData {
     headTurnAngleDeg: 25,
     headTurnSpeedDeg: 40,
     rightWinkThreshold: 0.3,
-    leftWinkThreshold: 0.4,
-    winkHoldSeconds: 0.2,
-    winkDefaultRev: 5,
+    leftWinkThreshold: 0.5,
+    winkHoldSeconds: 0.35,
+    winkDefaultRev: 6,
     showTelemetry: true,
     gazeSimMode: false,
     playerName: 'OBSERVER',
@@ -97,7 +97,7 @@ export function parseSave(raw: string | null): SaveData {
     invertY: data.invertY === true,
     quality: data.quality === 'low' || data.quality === 'medium' || data.quality === 'high' ? data.quality : base.quality,
     reducedMotion: data.reducedMotion === true,
-    tutorialDone: data.winkDefaultRev === 5 ? data.tutorialDone === true : false,
+    tutorialDone: data.winkDefaultRev === 6 || data.winkDefaultRev === 5 ? data.tutorialDone === true : false,
     swapWinkEye: data.swapWinkEye === true,
     invertEyeX: data.invertEyeX === true,
     headTurnAngleDeg:
@@ -105,30 +105,28 @@ export function parseSave(raw: string | null): SaveData {
         ? Math.min(45, Math.max(10, Math.round(data.headTurnAngleDeg)))
         : base.headTurnAngleDeg,
     headTurnSpeedDeg:
-      (data.winkDefaultRev === 5 || data.winkDefaultRev === 4) &&
+      (data.winkDefaultRev === 6 || data.winkDefaultRev === 5 || data.winkDefaultRev === 4) &&
       typeof data.headTurnSpeedDeg === 'number' &&
       Number.isFinite(data.headTurnSpeedDeg)
         ? Math.min(120, Math.max(15, Math.round(data.headTurnSpeedDeg)))
         : base.headTurnSpeedDeg,
     rightWinkThreshold:
-      (data.winkDefaultRev === 5 || data.winkDefaultRev === 4) &&
+      (data.winkDefaultRev === 6 || data.winkDefaultRev === 5 || data.winkDefaultRev === 4) &&
       typeof data.rightWinkThreshold === 'number' &&
       Number.isFinite(data.rightWinkThreshold)
         ? Math.min(0.85, Math.max(0.1, Math.round(data.rightWinkThreshold * 100) / 100))
         : base.rightWinkThreshold,
     leftWinkThreshold:
-      (data.winkDefaultRev === 5 || data.winkDefaultRev === 4 || data.winkDefaultRev === 3) &&
+      data.winkDefaultRev === 6 &&
       typeof data.leftWinkThreshold === 'number' &&
       Number.isFinite(data.leftWinkThreshold)
         ? Math.min(0.85, Math.max(0.1, Math.round(data.leftWinkThreshold * 100) / 100))
-        : data.winkDefaultRev === 2 && typeof data.winkThreshold === 'number' && Number.isFinite(data.winkThreshold)
-          ? Math.min(0.85, Math.max(0.1, Math.round(data.winkThreshold * 100) / 100))
-          : base.leftWinkThreshold,
+        : base.leftWinkThreshold,
     winkHoldSeconds:
-      data.winkDefaultRev === 5 && typeof data.winkHoldSeconds === 'number' && Number.isFinite(data.winkHoldSeconds)
+      data.winkDefaultRev === 6 && typeof data.winkHoldSeconds === 'number' && Number.isFinite(data.winkHoldSeconds)
         ? Math.min(0.8, Math.max(0.05, Math.round(data.winkHoldSeconds * 100) / 100))
         : base.winkHoldSeconds,
-    winkDefaultRev: 5,
+    winkDefaultRev: 6,
     showTelemetry: data.showTelemetry !== false,
     gazeSimMode: data.gazeSimMode === true,
     playerName: typeof data.playerName === 'string' && data.playerName.trim() ? data.playerName.trim().slice(0, 16) : base.playerName,
@@ -155,7 +153,7 @@ export class SaveStore {
       raw = null
     }
     this.data = parseSave(raw)
-    if (raw && !raw.includes('"winkDefaultRev":5')) {
+    if (raw && !raw.includes('"winkDefaultRev":6')) {
       try {
         this.storage?.setItem(SAVE_KEY, JSON.stringify(this.data))
       } catch {
