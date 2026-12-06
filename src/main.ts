@@ -32,7 +32,9 @@ async function boot(): Promise<void> {
     eyeTracker.invertX = d.invertEyeX
     CONFIG.eye.headTurnAngleDeg = d.headTurnAngleDeg
     CONFIG.eye.headTurnSpeedDeg = d.headTurnSpeedDeg
-    CONFIG.eye.winkThreshold = d.winkThreshold
+    CONFIG.eye.rightWinkThreshold = d.rightWinkThreshold
+    CONFIG.eye.leftWinkThreshold = d.leftWinkThreshold
+    CONFIG.eye.winkHoldSeconds = d.winkHoldSeconds
     if (game) {
       game.reducedMotion = d.reducedMotion
       game.gazeSimMode = d.gazeSimMode

@@ -23,8 +23,10 @@ describe('save', () => {
         gazeSimMode: true,
         headTurnAngleDeg: 99,
         headTurnSpeedDeg: 5,
-        winkThreshold: 0.01,
-        winkDefaultRev: 2,
+        rightWinkThreshold: 0.01,
+        leftWinkThreshold: 0.99,
+        winkHoldSeconds: 2.5,
+        winkDefaultRev: 3,
         playerName: '  a very long observer callsign ',
       }),
     )
@@ -38,13 +40,17 @@ describe('save', () => {
     expect(s.gazeSimMode).toBe(true)
     expect(s.headTurnAngleDeg).toBe(45)
     expect(s.headTurnSpeedDeg).toBe(15)
-    expect(s.winkThreshold).toBe(0.1)
+    expect(s.rightWinkThreshold).toBe(0.1)
+    expect(s.leftWinkThreshold).toBe(0.85)
+    expect(s.winkHoldSeconds).toBe(0.8)
     expect(s.playerName).toBe('a very long obse')
 
-    // Legacy rev-1 saves migrate winkThreshold cleanly to new 0.40 default
+    // Legacy rev-1 saves migrate cleanly to 0.40 per-eye + 0.30s hold defaults
     const migrated = parseSave(JSON.stringify({ version: 1, winkThreshold: 0.2 }))
-    expect(migrated.winkThreshold).toBe(0.4)
-    expect(migrated.winkDefaultRev).toBe(2)
+    expect(migrated.rightWinkThreshold).toBe(0.4)
+    expect(migrated.leftWinkThreshold).toBe(0.4)
+    expect(migrated.winkHoldSeconds).toBe(0.3)
+    expect(migrated.winkDefaultRev).toBe(3)
   })
 
   it('keeps a bounded, ordered leaderboard', () => {

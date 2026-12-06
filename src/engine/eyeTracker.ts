@@ -21,9 +21,15 @@ export type RawFaceSample = {
 export type EyeSignalParams = {
   mouthOpenThreshold: number
   mouthCloseThreshold: number
-  winkThreshold: number
+  /** Right-eye closure threshold (default 0.40). */
+  rightWinkThreshold: number
+  /** Left-eye closure threshold (default 0.40). */
+  leftWinkThreshold: number
+  /** Maximum closure allowed on the open eye while winking the opposite eye. */
   otherEyeMax: number
+  /** Minimum closure difference between winking eye and open eye (rejects two-eye blinks). */
   winkMinSeparation: number
+  /** Sustained intentional hold time in seconds before registering a click/reset (default 0.30s). */
   winkHoldSeconds: number
   winkCooldownSeconds: number
   /** Head turn angle threshold in degrees (default 25°). */
@@ -42,6 +48,8 @@ export type EyeSignalState = {
   leftWinkHold: number
   leftWinkCooldown: number
   leftWinkFiredThisClose: boolean
+  rightWinkProgress: number
+  leftWinkProgress: number
   /** Discrete constant-speed turn direction: -1 (left), 0 (steady), +1 (right). */
   turnDirX: -1 | 0 | 1
   /** Discrete constant-speed pitch direction: -1 (up), 0 (steady), +1 (down). */
@@ -65,6 +73,8 @@ export function createEyeSignalState(): EyeSignalState {
     leftWinkHold: 0,
     leftWinkCooldown: 0,
     leftWinkFiredThisClose: false,
+    rightWinkProgress: 0,
+    leftWinkProgress: 0,
     turnDirX: 0,
     turnDirY: 0,
     headYawDeg: 0,
@@ -134,7 +144,15 @@ export function computeHeadAngles(
   categories: readonly BlendshapeCategory[],
   videoAspect = 4 / 3,
   invertX = false,
-): { yawDeg: number; pitchDeg: number; mouthOpen: number; leftEyeBlink: number; rightEyeBlink: number } {
+): {
+  yawDeg: number
+  pitchDeg: number
+  mouthOpen: number
+  leftEyeBlink: number
+  rightEyeBlink: number
+  leftEyeOpenness: number
+  rightEyeOpenness: number
+} {
   const score = (name: string): number => categories.find(c => c.categoryName === name)?.score ?? 0
   // MediaPipe normalizes x and z by videoWidth and y by videoHeight; scale y by 1/aspect for isotropic 3D units.
   const invAspect = 1 / Math.max(0.5, videoAspect)
@@ -192,10 +210,24 @@ export function computeHeadAngles(
   const lipGap = Math.hypot(lowerLip.x - upperLip.x, lowerLip.y - upperLip.y) / faceHNorm
   const mouthOpen = Math.min(1, Math.max(jawOpen, (lipGap - 0.018) * 5.2))
 
-  // 4. High-sensitivity eye closure for reliable winks: fuse blendshape + geometric Eye Aspect Ratio (EAR).
-  // Pure MediaPipe neural eye-blink blendshapes (0.02-0.10 open, 0.35-0.90 closed; zero aspect/EAR bias).
+  // 4. Per-eye neural blink blendshape + multi-point isotropic geometric eyelid openness (normalized per eye on calibration).
   const rightEyeBlink = Math.max(0, Math.min(1, score('eyeBlinkRight')))
   const leftEyeBlink = Math.max(0, Math.min(1, score('eyeBlinkLeft')))
+
+  const isoDist = (a: FacePoint | undefined, b: FacePoint | undefined): number =>
+    a && b ? Math.hypot(b.x - a.x, (b.y - a.y) * invAspect) : 0
+
+  const eyeOpenness = (c1: number, c2: number, t1: number, b1: number, t2: number, b2: number): number => {
+    const span = isoDist(lm[c1], lm[c2])
+    if (span < 0.008) return 0.25
+    const g1 = isoDist(lm[t1], lm[b1])
+    const g2 = isoDist(lm[t2], lm[b2])
+    const avgGap = g2 > 0 ? (g1 + g2) * 0.5 : g1
+    return avgGap / span
+  }
+
+  const rightEyeOpenness = eyeOpenness(33, 133, 159, 145, 158, 153)
+  const leftEyeOpenness = eyeOpenness(362, 263, 386, 374, 385, 380)
 
   return {
     yawDeg: invertX ? -rawYawDeg : rawYawDeg,
@@ -203,16 +235,44 @@ export function computeHeadAngles(
     mouthOpen,
     leftEyeBlink,
     rightEyeBlink,
+    leftEyeOpenness,
+    rightEyeOpenness,
   }
 }
 
 /**
+ * Per-eye open-vs-wink closure estimator:
+ * Combines baseline-subtracted neural MediaPipe blink score with self-normalized geometric eyelid gap ratio
+ * so resting open eyes (even under glasses, camera tilt, or left/right asymmetry) stay near 0.00 while a
+ * deliberate single-eye wink rises sharply toward 0.70–1.00.
+ */
+export function calibrateEyeClosure(
+  rawBlink: number,
+  baseBlink: number,
+  openness: number,
+  baseOpenness: number,
+): number {
+  const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
+  const safeBaseBlink = Math.max(0, Math.min(0.35, baseBlink))
+  const relBlink = clamp01((rawBlink - safeBaseBlink) / Math.max(0.25, 1 - safeBaseBlink))
+
+  const safeBaseOpen = Math.max(0.06, baseOpenness)
+  const ratio = openness / safeBaseOpen
+  // Open eye sits around ratio 0.85–1.05 (geoClose = 0). Closing an eye drops ratio below 0.78 toward 0.25 (geoClose -> 1).
+  const geoClose = clamp01((0.78 - ratio) / 0.52)
+
+  // When eyelid geometry confirms the eye is physically wide open, dampen stray neural spikes (glare/glasses/shadow).
+  const wideOpenDamp = ratio > 0.9 ? 0.55 : 1.0
+  return clamp01((relBlink * 0.68 + geoClose * 0.32) * wideOpenDamp)
+}
+
+/**
  * Pure deterministic head-angle & wink evaluator (unit tested):
- * - Mouth closed -> `walking = true`; mouth open (with hysteresis) -> `walking = false`
+ * - Mouth open (with hysteresis) -> `walking = true`; mouth closed -> `walking = false`
  * - Head turned past `±headTurnAngleDeg` (default 25°) -> constant-speed direction (`-1` / `+1`) with hysteresis
  * - Inside `±headTurnAngleDeg` -> `0` (zero drift, zero jitter)
- * - Right-eye wink fires reliably even on soft/quick winks while still filtering two-eye blinks
- * - Freezes turning during a wink so winking at a robot/lever never nudges aim off target
+ * - Independent right-eye and left-eye thresholds + intentional hold time (default 0.30s) reject involuntary blinks
+ * - Hysteresis holds steady across 1-frame noise while freezing camera turn during intentional winks
  */
 export function evaluateFaceSignals(
   prev: EyeSignalState,
@@ -239,45 +299,68 @@ export function evaluateFaceSignals(
   // Flipped locomotion: mouth OPEN -> walk forward; mouth CLOSED -> stand still & observe.
   next.walking = next.mouthOpen
 
-  // Right-eye wink (interact/teach) & left-eye wink (drop/reset robot steps), both rejecting two-eye blinks.
+  // Independent per-eye wink discrimination with hysteresis + intentional hold duration (rejects involuntary/two-eye blinks).
   next.winkCooldown = Math.max(0, prev.winkCooldown - dt)
   next.leftWinkCooldown = Math.max(0, prev.leftWinkCooldown - dt)
+
+  const rThresh = Math.max(0.08, Math.min(0.9, params.rightWinkThreshold))
+  const lThresh = Math.max(0.08, Math.min(0.9, params.leftWinkThreshold))
+  const rActiveThresh = prev.winkHold > 0 ? rThresh * 0.8 : rThresh
+  const lActiveThresh = prev.leftWinkHold > 0 ? lThresh * 0.8 : lThresh
+  const holdReq = Math.max(0.01, params.winkHoldSeconds)
+
+  // Two-eye blink check: if both eyes close together without clear asymmetry, immediately block & reset holds.
+  const bothEyesClosed =
+    rightEye >= rThresh * 0.78 &&
+    leftEye >= lThresh * 0.78 &&
+    Math.abs(rightEye - leftEye) < params.winkMinSeparation
+
   const rightWinking =
-    rightEye >= params.winkThreshold &&
+    !bothEyesClosed &&
+    rightEye >= rActiveThresh &&
     leftEye <= params.otherEyeMax &&
     rightEye - leftEye >= params.winkMinSeparation
   const leftWinking =
-    leftEye >= params.winkThreshold &&
+    !bothEyesClosed &&
+    leftEye >= lActiveThresh &&
     rightEye <= params.otherEyeMax &&
     leftEye - rightEye >= params.winkMinSeparation
 
   if (rightWinking) {
     next.winkHold = prev.winkHold + dt
-    if (!prev.winkFiredThisClose && next.winkCooldown <= 0 && next.winkHold >= params.winkHoldSeconds) {
+    if (!prev.winkFiredThisClose && next.winkCooldown <= 0 && next.winkHold >= holdReq) {
       next.winkTriggered = true
       next.winkFiredThisClose = true
       next.winkCooldown = params.winkCooldownSeconds
     }
-  } else {
+  } else if (bothEyesClosed || rightEye < rThresh * 0.65 || rightEye - leftEye < params.winkMinSeparation * 0.5) {
     next.winkHold = 0
-    if (rightEye < params.winkThreshold * 0.85 || rightEye - leftEye < params.winkMinSeparation * 0.5) {
+    if (rightEye < rThresh * 0.78 || rightEye - leftEye < params.winkMinSeparation * 0.5) {
       next.winkFiredThisClose = false
     }
+  } else {
+    // Soft decay across momentary 1-frame webcam dip near hysteresis boundary
+    next.winkHold = Math.max(0, prev.winkHold - dt * 2.5)
   }
 
   if (leftWinking) {
     next.leftWinkHold = prev.leftWinkHold + dt
-    if (!prev.leftWinkFiredThisClose && next.leftWinkCooldown <= 0 && next.leftWinkHold >= params.winkHoldSeconds) {
+    if (!prev.leftWinkFiredThisClose && next.leftWinkCooldown <= 0 && next.leftWinkHold >= holdReq) {
       next.leftWinkTriggered = true
       next.leftWinkFiredThisClose = true
       next.leftWinkCooldown = params.winkCooldownSeconds
     }
-  } else {
+  } else if (bothEyesClosed || leftEye < lThresh * 0.65 || leftEye - rightEye < params.winkMinSeparation * 0.5) {
     next.leftWinkHold = 0
-    if (leftEye < params.winkThreshold * 0.85 || leftEye - rightEye < params.winkMinSeparation * 0.5) {
+    if (leftEye < lThresh * 0.78 || leftEye - rightEye < params.winkMinSeparation * 0.5) {
       next.leftWinkFiredThisClose = false
     }
+  } else {
+    next.leftWinkHold = Math.max(0, prev.leftWinkHold - dt * 2.5)
   }
+
+  next.rightWinkProgress = next.winkFiredThisClose ? 0 : Math.min(1, next.winkHold / holdReq)
+  next.leftWinkProgress = next.leftWinkFiredThisClose ? 0 : Math.min(1, next.leftWinkHold / holdReq)
 
   // Head-angle constant-speed turning zone with hysteresis (freezes during an active wink).
   const onDeg = Math.max(5, params.headTurnAngleDeg)
@@ -317,6 +400,8 @@ export type EyeTelemetry = {
   mouthScore: number
   leftBlink: number
   rightBlink: number
+  rightWinkProgress: number
+  leftWinkProgress: number
   headYawDeg: number
   headPitchDeg: number
   turnDirX: -1 | 0 | 1
@@ -373,6 +458,13 @@ function median(values: number[]): number {
   return sorted.length % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) * 0.5 : sorted[mid]
 }
 
+function percentile(values: number[], p: number): number {
+  if (values.length === 0) return 0
+  const sorted = [...values].sort((a, b) => a - b)
+  const idx = Math.max(0, Math.min(sorted.length - 1, Math.floor(p * (sorted.length - 1))))
+  return sorted[idx]
+}
+
 type FaceLandmarkerLike = {
   detectForVideo(video: HTMLVideoElement, timestampMs: number): {
     faceLandmarks?: Array<Array<FacePoint>>
@@ -413,9 +505,19 @@ export class EyeTracker {
 
   private neutralYawDeg = 0
   private neutralPitchDeg = 0
+  private baseRightBlink = 0.04
+  private baseLeftBlink = 0.04
+  private baseRightOpenness = 0.24
+  private baseLeftOpenness = 0.24
+  private smoothedRightClosure = 0
+  private smoothedLeftClosure = 0
   private calibSettleElapsed = 0
   private calibYawSamples: number[] = []
   private calibPitchSamples: number[] = []
+  private calibRightBlinkSamples: number[] = []
+  private calibLeftBlinkSamples: number[] = []
+  private calibRightOpenSamples: number[] = []
+  private calibLeftOpenSamples: number[] = []
   private lastRawYawDeg = 0
   private lastRawPitchDeg = 0
   private filteredYawDeg = 0
@@ -439,6 +541,12 @@ export class EyeTracker {
     this.calibSettleElapsed = 0
     this.calibYawSamples = []
     this.calibPitchSamples = []
+    this.calibRightBlinkSamples = []
+    this.calibLeftBlinkSamples = []
+    this.calibRightOpenSamples = []
+    this.calibLeftOpenSamples = []
+    this.smoothedRightClosure = 0
+    this.smoothedLeftClosure = 0
     this.filteredYawDeg = 0
     this.filteredPitchDeg = 0
     this.rampX = 0
@@ -567,14 +675,18 @@ export class EyeTracker {
           this.lastLandmarks = lm
           const aspect = this.video.videoWidth > 0 && this.video.videoHeight > 0 ? this.video.videoWidth / this.video.videoHeight : 4 / 3
           const sample = this.processFrame(lm, bs, detectDt, aspect)
-          const winkThresh = Math.max(0.1, Math.min(0.8, CONFIG.eye.winkThreshold))
+          const rThresh = Math.max(0.1, Math.min(0.85, CONFIG.eye.rightWinkThreshold))
+          const lThresh = Math.max(0.1, Math.min(0.85, CONFIG.eye.leftWinkThreshold))
+          const holdSecs = Math.max(0.05, Math.min(0.8, CONFIG.eye.winkHoldSeconds))
+          const minThresh = Math.min(rThresh, lThresh)
           this.state = evaluateFaceSignals(this.state, sample, detectDt, {
             mouthOpenThreshold: CONFIG.eye.mouthOpenThreshold,
             mouthCloseThreshold: Math.max(0.05, CONFIG.eye.mouthOpenThreshold - 0.06),
-            winkThreshold: winkThresh,
-            otherEyeMax: Math.min(0.75, Math.max(0.6, winkThresh + 0.25)),
-            winkMinSeparation: Math.max(0.06, winkThresh * 0.35),
-            winkHoldSeconds: 0.01,
+            rightWinkThreshold: rThresh,
+            leftWinkThreshold: lThresh,
+            otherEyeMax: Math.min(0.68, Math.max(0.42, minThresh + 0.16)),
+            winkMinSeparation: Math.max(0.1, minThresh * 0.35),
+            winkHoldSeconds: holdSecs,
             winkCooldownSeconds: 0.38,
             headTurnAngleDeg: CONFIG.eye.headTurnAngleDeg,
             turnHysteresisDeg: 2.5,
@@ -642,9 +754,20 @@ export class EyeTracker {
       if (this.calibSettleElapsed >= CALIB_SETTLE_SECONDS && (this.calibYawSamples.length === 0 || stable)) {
         this.calibYawSamples.push(geom.yawDeg)
         this.calibPitchSamples.push(geom.pitchDeg)
+        this.calibRightBlinkSamples.push(geom.rightEyeBlink)
+        this.calibLeftBlinkSamples.push(geom.leftEyeBlink)
+        this.calibRightOpenSamples.push(geom.rightEyeOpenness)
+        this.calibLeftOpenSamples.push(geom.leftEyeOpenness)
         if (this.calibYawSamples.length >= CALIB_TARGET_SAMPLES) {
           this.neutralYawDeg = Math.max(-28, Math.min(28, median(this.calibYawSamples)))
           this.neutralPitchDeg = Math.max(-35, Math.min(35, median(this.calibPitchSamples)))
+          // Use 25th percentile blink & 75th percentile eyelid gap so stray blinks during calibration never poison open baseline.
+          this.baseRightBlink = Math.max(0, Math.min(0.32, percentile(this.calibRightBlinkSamples, 0.25)))
+          this.baseLeftBlink = Math.max(0, Math.min(0.32, percentile(this.calibLeftBlinkSamples, 0.25)))
+          this.baseRightOpenness = Math.max(0.08, Math.min(0.65, percentile(this.calibRightOpenSamples, 0.75)))
+          this.baseLeftOpenness = Math.max(0.08, Math.min(0.65, percentile(this.calibLeftOpenSamples, 0.75)))
+          this.smoothedRightClosure = 0
+          this.smoothedLeftClosure = 0
           this.calibrated = true
           this.filterYaw.reset(0)
           this.filterPitch.reset(0)
@@ -667,6 +790,23 @@ export class EyeTracker {
     this.filteredYawDeg = this.filterYaw.filter(relYaw, dt)
     this.filteredPitchDeg = this.filterPitch.filter(relPitch, dt)
 
+    const rawRightClosure = calibrateEyeClosure(
+      geom.rightEyeBlink,
+      this.baseRightBlink,
+      geom.rightEyeOpenness,
+      this.baseRightOpenness,
+    )
+    const rawLeftClosure = calibrateEyeClosure(
+      geom.leftEyeBlink,
+      this.baseLeftBlink,
+      geom.leftEyeOpenness,
+      this.baseLeftOpenness,
+    )
+    // Fast 32ms low-pass smooths 1-frame webcam jitter while preserving snappy 0.30s intentional hold tracking.
+    const eyeAlpha = 1 - Math.exp(-Math.max(0.005, dt) / 0.032)
+    this.smoothedRightClosure += (rawRightClosure - this.smoothedRightClosure) * eyeAlpha
+    this.smoothedLeftClosure += (rawLeftClosure - this.smoothedLeftClosure) * eyeAlpha
+
     const yStr = `${this.filteredYawDeg >= 0 ? '+' : ''}${Math.round(this.filteredYawDeg)}°`
     const pStr = `${this.filteredPitchDeg >= 0 ? '+' : ''}${Math.round(this.filteredPitchDeg)}°`
     const activeTurn =
@@ -685,8 +825,8 @@ export class EyeTracker {
       headYawDeg: this.filteredYawDeg,
       headPitchDeg: this.filteredPitchDeg,
       mouthOpen: geom.mouthOpen,
-      leftEyeBlink: geom.leftEyeBlink,
-      rightEyeBlink: geom.rightEyeBlink,
+      leftEyeBlink: this.smoothedLeftClosure,
+      rightEyeBlink: this.smoothedRightClosure,
     }
   }
 
@@ -803,6 +943,26 @@ export class EyeTracker {
       ctx.font = 'bold 9px monospace'
       ctx.textAlign = 'center'
       ctx.fillText('RESET!', w - 27, 14)
+    } else if (this.state.rightWinkProgress > 0.05) {
+      const bw = 52
+      ctx.fillStyle = 'rgba(15, 17, 14, 0.78)'
+      ctx.fillRect(w - bw - 4, 4, bw, 14)
+      ctx.fillStyle = '#e6b450'
+      ctx.fillRect(w - bw - 3, 5, (bw - 2) * this.state.rightWinkProgress, 12)
+      ctx.fillStyle = '#f2f2ea'
+      ctx.font = 'bold 8px monospace'
+      ctx.textAlign = 'center'
+      ctx.fillText('R-HOLD', w - bw * 0.5 - 4, 14)
+    } else if (this.state.leftWinkProgress > 0.05) {
+      const bw = 52
+      ctx.fillStyle = 'rgba(15, 17, 14, 0.78)'
+      ctx.fillRect(w - bw - 4, 4, bw, 14)
+      ctx.fillStyle = '#58b8e6'
+      ctx.fillRect(w - bw - 3, 5, (bw - 2) * this.state.leftWinkProgress, 12)
+      ctx.fillStyle = '#f2f2ea'
+      ctx.font = 'bold 8px monospace'
+      ctx.textAlign = 'center'
+      ctx.fillText('L-HOLD', w - bw * 0.5 - 4, 14)
     }
   }
 
@@ -816,6 +976,8 @@ export class EyeTracker {
       mouthScore: this.state.mouthScore,
       leftBlink: this.state.leftBlink,
       rightBlink: this.state.rightBlink,
+      rightWinkProgress: this.state.rightWinkProgress,
+      leftWinkProgress: this.state.leftWinkProgress,
       headYawDeg: this.state.headYawDeg,
       headPitchDeg: this.state.headPitchDeg,
       turnDirX: this.state.turnDirX,

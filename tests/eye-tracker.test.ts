@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  calibrateEyeClosure,
   computeHeadAngles,
   createEyeSignalState,
   evaluateFaceSignals,
@@ -12,10 +13,11 @@ import {
 const PARAMS: EyeSignalParams = {
   mouthOpenThreshold: 0.24,
   mouthCloseThreshold: 0.14,
-  winkThreshold: 0.4,
-  otherEyeMax: 0.65,
+  rightWinkThreshold: 0.4,
+  leftWinkThreshold: 0.4,
+  otherEyeMax: 0.56,
   winkMinSeparation: 0.14,
-  winkHoldSeconds: 0.01,
+  winkHoldSeconds: 0.3,
   winkCooldownSeconds: 0.38,
   headTurnAngleDeg: 25,
   turnHysteresisDeg: 2.5,
@@ -125,42 +127,61 @@ describe('Oculus Bloc — Head-Angle Turning (25 deg constant speed) & Sensitive
     expect(st.turnDirY).toBe(1)
   })
 
-  it('detects right-eye interact winks and left-eye reset winks at 0.40 threshold while rejecting two-eye blinks', () => {
+  it('differentiates resting open eyes from deliberate winks per eye via calibrated baseline fusion', () => {
+    // Resting open eye with tilted-camera neural offset (0.16) stays near zero
+    expect(calibrateEyeClosure(0.18, 0.16, 0.23, 0.24)).toBeLessThan(0.05)
+    // Glare/glasses neural spike while eyelid geometry is wide open (ratio 0.96) stays dampened well below 0.40
+    expect(calibrateEyeClosure(0.42, 0.10, 0.23, 0.24)).toBeLessThan(0.2)
+    // Real deliberate wink (neural + closed lid gap) rises strongly above 0.65
+    expect(calibrateEyeClosure(0.7, 0.12, 0.07, 0.24)).toBeGreaterThan(0.7)
+    // Asymmetric left/right eye shapes calibrate identically relative to their own open baseline
+    const rightWink = calibrateEyeClosure(0.62, 0.08, 0.09, 0.28)
+    const leftWink = calibrateEyeClosure(0.62, 0.18, 0.055, 0.17)
+    expect(rightWink).toBeGreaterThan(0.6)
+    expect(leftWink).toBeGreaterThan(0.55)
+  })
+
+  it('requires configurable 0.30s intentional hold per eye, supports per-eye thresholds, and rejects involuntary & two-eye blinks', () => {
     let st = createEyeSignalState()
-    // Simultaneous two-eye blink must NEVER fire either right or left wink!
-    st = evaluateFaceSignals(st, { headYawDeg: 0, headPitchDeg: 0, mouthOpen: 0.04, leftEyeBlink: 0.78, rightEyeBlink: 0.8 }, 0.08, PARAMS)
-    expect(st.winkTriggered).toBe(false)
-    expect(st.leftWinkTriggered).toBe(false)
+    // Simultaneous two-eye blink held even 0.4s must NEVER fire either wink!
+    for (let i = 0; i < 8; i += 1) {
+      st = evaluateFaceSignals(st, { headYawDeg: 0, headPitchDeg: 0, mouthOpen: 0.04, leftEyeBlink: 0.78, rightEyeBlink: 0.8 }, 0.05, PARAMS)
+      expect(st.winkTriggered).toBe(false)
+      expect(st.leftWinkTriggered).toBe(false)
+    }
 
-    // Right-eye wink with strong sympathetic left-eye squint (right=0.65, left=0.40) fires crisply and freezes turn
-    st = evaluateFaceSignals(st, { headYawDeg: 32, headPitchDeg: 0, mouthOpen: 0.04, leftEyeBlink: 0.4, rightEyeBlink: 0.65 }, 0.03, PARAMS)
-    expect(st.winkTriggered).toBe(true)
-    expect(st.leftWinkTriggered).toBe(false)
+    // Quick involuntary right-eye blink (0.15s < 0.30s) must NOT fire!
+    st = evaluateFaceSignals(st, { headYawDeg: 0, headPitchDeg: 0, mouthOpen: 0.04, leftEyeBlink: 0.08, rightEyeBlink: 0.72 }, 0.15, PARAMS)
+    expect(st.winkTriggered).toBe(false)
+    expect(st.rightWinkProgress).toBeCloseTo(0.5, 2)
+    // Opening eye resets hold cleanly
+    st = evaluateFaceSignals(st, { headYawDeg: 0, headPitchDeg: 0, mouthOpen: 0.04, leftEyeBlink: 0.08, rightEyeBlink: 0.05 }, 0.05, PARAMS)
+    expect(st.rightWinkProgress).toBe(0)
+
+    // Intentional right-eye wink held across 0.30s (surviving a slight hysteresis wobble to 0.35!) fires crisply & freezes turn
+    st = evaluateFaceSignals(st, { headYawDeg: 32, headPitchDeg: 0, mouthOpen: 0.04, leftEyeBlink: 0.18, rightEyeBlink: 0.62 }, 0.16, PARAMS)
+    expect(st.winkTriggered).toBe(false)
     expect(st.turnDirX).toBe(0)
-
-    // Holding closed does not re-trigger
-    st = evaluateFaceSignals(st, { headYawDeg: 0, headPitchDeg: 0, mouthOpen: 0.04, leftEyeBlink: 0.4, rightEyeBlink: 0.65 }, 0.03, PARAMS)
-    expect(st.winkTriggered).toBe(false)
-
-    // Below 0.40 threshold does not accidentally trigger
-    st = evaluateFaceSignals(st, { headYawDeg: 0, headPitchDeg: 0, mouthOpen: 0.04, leftEyeBlink: 0.05, rightEyeBlink: 0.06 }, 0.45, PARAMS)
-    st = evaluateFaceSignals(st, { headYawDeg: 0, headPitchDeg: 0, mouthOpen: 0.04, leftEyeBlink: 0.08, rightEyeBlink: 0.32 }, 0.03, PARAMS)
-    expect(st.winkTriggered).toBe(false)
-
-    // Right-eye wink >= 0.40 fires reliably
-    st = evaluateFaceSignals(st, { headYawDeg: 0, headPitchDeg: 0, mouthOpen: 0.04, leftEyeBlink: 0.08, rightEyeBlink: 0.45 }, 0.03, PARAMS)
+    st = evaluateFaceSignals(st, { headYawDeg: 32, headPitchDeg: 0, mouthOpen: 0.04, leftEyeBlink: 0.18, rightEyeBlink: 0.35 }, 0.16, PARAMS)
     expect(st.winkTriggered).toBe(true)
     expect(st.leftWinkTriggered).toBe(false)
 
-    // Left-eye wink >= 0.40 triggers step reset independently and freezes head turn
-    st = evaluateFaceSignals(st, { headYawDeg: -32, headPitchDeg: 0, mouthOpen: 0.04, leftEyeBlink: 0.55, rightEyeBlink: 0.12 }, 0.03, PARAMS)
+    // Continuing to hold closed does not double-fire
+    st = evaluateFaceSignals(st, { headYawDeg: 0, headPitchDeg: 0, mouthOpen: 0.04, leftEyeBlink: 0.18, rightEyeBlink: 0.62 }, 0.1, PARAMS)
+    expect(st.winkTriggered).toBe(false)
+
+    // Independent per-eye thresholds: left set lower (0.28), right set higher (0.55)
+    const asymParams: EyeSignalParams = { ...PARAMS, rightWinkThreshold: 0.55, leftWinkThreshold: 0.28 }
+    st = evaluateFaceSignals(st, { headYawDeg: 0, headPitchDeg: 0, mouthOpen: 0.04, leftEyeBlink: 0.05, rightEyeBlink: 0.05 }, 0.45, asymParams)
+    // Right at 0.45 stays below rightWinkThreshold (0.55)
+    st = evaluateFaceSignals(st, { headYawDeg: 0, headPitchDeg: 0, mouthOpen: 0.04, leftEyeBlink: 0.05, rightEyeBlink: 0.45 }, 0.35, asymParams)
+    expect(st.winkTriggered).toBe(false)
+    // Left at 0.32 clears leftWinkThreshold (0.28) and fires after 0.30s hold
+    st = evaluateFaceSignals(st, { headYawDeg: -32, headPitchDeg: 0, mouthOpen: 0.04, leftEyeBlink: 0.32, rightEyeBlink: 0.06 }, 0.18, asymParams)
+    expect(st.leftWinkTriggered).toBe(false)
+    st = evaluateFaceSignals(st, { headYawDeg: -32, headPitchDeg: 0, mouthOpen: 0.04, leftEyeBlink: 0.32, rightEyeBlink: 0.06 }, 0.16, asymParams)
     expect(st.leftWinkTriggered).toBe(true)
-    expect(st.winkTriggered).toBe(false)
     expect(st.turnDirX).toBe(0)
-
-    // Holding left eye closed does not double-reset
-    st = evaluateFaceSignals(st, { headYawDeg: 0, headPitchDeg: 0, mouthOpen: 0.04, leftEyeBlink: 0.55, rightEyeBlink: 0.12 }, 0.03, PARAMS)
-    expect(st.leftWinkTriggered).toBe(false)
   })
 
   it('stands still when mouth is closed and walks forward when mouth is open with hysteresis', () => {
@@ -183,7 +204,7 @@ describe('Oculus Bloc — Head-Angle Turning (25 deg constant speed) & Sensitive
     st = evaluateFaceSignals(
       st,
       { headYawDeg: 0, headPitchDeg: 0, mouthOpen: 0.05, leftEyeBlink: 0.52, rightEyeBlink: 0.1 },
-      0.05,
+      0.32,
       { ...PARAMS, swapEyes: true },
     )
     expect(st.winkTriggered).toBe(true)
@@ -192,7 +213,7 @@ describe('Oculus Bloc — Head-Angle Turning (25 deg constant speed) & Sensitive
     st = evaluateFaceSignals(
       st,
       { headYawDeg: 0, headPitchDeg: 0, mouthOpen: 0.05, leftEyeBlink: 0.08, rightEyeBlink: 0.55 },
-      0.05,
+      0.32,
       { ...PARAMS, swapEyes: true },
     )
     expect(st.leftWinkTriggered).toBe(true)

@@ -218,10 +218,10 @@ export class Ui {
     this.q<HTMLElement>('.meter-mouth i').style.transform = `scaleX(${Math.min(1, snap.eye.mouthScore * 1.8)})`
     this.q<HTMLElement>('.meter-wink i').style.transform = `scaleX(${Math.min(1, snap.eye.rightBlink)})`
     this.q<HTMLElement>('.meter-left i').style.transform = `scaleX(${Math.min(1, snap.eye.leftBlink)})`
-    const tickPct = `${Math.min(100, Math.max(0, CONFIG.eye.winkThreshold * 100))}%`
-    for (const tick of this.root.querySelectorAll<HTMLElement>('.meter-wink .meter-tick, .meter-left .meter-tick')) {
-      tick.style.left = tickPct
-    }
+    const rightTick = this.root.querySelector<HTMLElement>('.meter-wink .meter-tick')
+    if (rightTick) rightTick.style.left = `${Math.min(100, Math.max(0, CONFIG.eye.rightWinkThreshold * 100))}%`
+    const leftTick = this.root.querySelector<HTMLElement>('.meter-left .meter-tick')
+    if (leftTick) leftTick.style.left = `${Math.min(100, Math.max(0, CONFIG.eye.leftWinkThreshold * 100))}%`
 
     const camBtn = this.q<HTMLElement>('[data-action="toggle-eye"]')
     camBtn.classList.toggle('is-live', eyeLive)
@@ -332,7 +332,9 @@ export class Ui {
     this.q<HTMLInputElement>('[name="sensitivity"]').value = String(d.sensitivity)
     this.q<HTMLInputElement>('[name="headTurnAngleDeg"]').value = String(d.headTurnAngleDeg)
     this.q<HTMLInputElement>('[name="headTurnSpeedDeg"]').value = String(d.headTurnSpeedDeg)
-    this.q<HTMLInputElement>('[name="winkThreshold"]').value = String(d.winkThreshold)
+    this.q<HTMLInputElement>('[name="rightWinkThreshold"]').value = String(d.rightWinkThreshold)
+    this.q<HTMLInputElement>('[name="leftWinkThreshold"]').value = String(d.leftWinkThreshold)
+    this.q<HTMLInputElement>('[name="winkHoldSeconds"]').value = String(d.winkHoldSeconds)
     type BoolSetting = 'muted' | 'invertY' | 'invertEyeX' | 'reducedMotion' | 'swapWinkEye' | 'showTelemetry' | 'gazeSimMode'
     for (const t of this.qa<HTMLButtonElement>('.toggle')) {
       const on = d[t.dataset.setting as BoolSetting] === true
@@ -355,7 +357,8 @@ export class Ui {
     const v = Number(r.value)
     if (r.name === 'headTurnAngleDeg') out.textContent = `${Math.round(v)}°`
     else if (r.name === 'headTurnSpeedDeg') out.textContent = `${Math.round(v)}°/s`
-    else if (r.name === 'winkThreshold') out.textContent = v.toFixed(2)
+    else if (r.name === 'rightWinkThreshold' || r.name === 'leftWinkThreshold') out.textContent = v.toFixed(2)
+    else if (r.name === 'winkHoldSeconds') out.textContent = `${v.toFixed(2)}s`
     else out.textContent = v.toFixed(1)
   }
 
@@ -671,7 +674,9 @@ export class Ui {
       <fieldset><legend data-i18n="settings.controls"></legend>
         ${range('headTurnAngleDeg', 'settings.headTurnAngle', 10, 45, 1, true)}
         ${range('headTurnSpeedDeg', 'settings.headTurnSpeed', 15, 120, 5, true)}
-        ${range('winkThreshold', 'settings.winkThreshold', 0.1, 0.8, 0.02, true)}
+        ${range('rightWinkThreshold', 'settings.rightWinkThreshold', 0.1, 0.85, 0.01, true)}
+        ${range('leftWinkThreshold', 'settings.leftWinkThreshold', 0.1, 0.85, 0.01, true)}
+        ${range('winkHoldSeconds', 'settings.winkHoldSeconds', 0.05, 0.8, 0.05, true)}
         ${range('sensitivity', 'settings.sensitivity', 0.2, 3, 0.1)}
         ${toggle('invertY', 'settings.invertY')}
         ${toggle('invertEyeX', 'settings.invertEyeX')}
