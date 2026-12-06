@@ -1,15 +1,13 @@
 /**
- * Versioned local save. Everything the player keeps between sessions lives in one JSON record so
- * it is easy to migrate. Corrupt or foreign data falls back to defaults instead of crashing.
+ * Versioned local save for Oculus Bloc settings and completion records.
  */
-export type Locale = 'en' | 'zh-CN'
+export type Locale = 'en'
 export type Quality = 'low' | 'medium' | 'high'
 
 export type ScoreEntry = { name: string; score: number; seconds: number; at: number }
 
 export type SaveData = {
   version: 1
-  /** '' = never chosen; the game follows the browser language until the player picks one. */
   locale: Locale | ''
   musicVolume: number
   sfxVolume: number
@@ -19,33 +17,42 @@ export type SaveData = {
   quality: Quality
   reducedMotion: boolean
   tutorialDone: boolean
+  /** Swap left/right wink eye detection if camera feed orientation differs. */
+  swapWinkEye: boolean
+  /** Show compact ocular telemetry monitor in HUD. */
+  showTelemetry: boolean
+  /** Desktop gaze-walk simulation mode when webcam is off. */
+  gazeSimMode: boolean
   playerName: string
   leaderboard: ScoreEntry[]
 }
 
-export const SAVE_KEY = 'game3d.save'
+export const SAVE_KEY = 'oculusbloc.save'
 export const LEADERBOARD_SIZE = 10
 
 export function defaultSave(): SaveData {
   return {
     version: 1,
-    locale: '',
-    musicVolume: 0.7,
-    sfxVolume: 0.8,
+    locale: 'en',
+    musicVolume: 0.78,
+    sfxVolume: 0.85,
     muted: false,
     sensitivity: 1,
     invertY: false,
     quality: 'high',
     reducedMotion: false,
     tutorialDone: false,
-    playerName: 'PLAYER',
+    swapWinkEye: false,
+    showTelemetry: true,
+    gazeSimMode: false,
+    playerName: 'OBSERVER',
     leaderboard: [],
   }
 }
 
-const clamp01 = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : fallback)
+const clamp01 = (v: unknown, fallback: number) =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : fallback
 
-/** Parse untrusted stored JSON into a valid SaveData (pure; unit tested). */
 export function parseSave(raw: string | null): SaveData {
   const base = defaultSave()
   if (!raw) return base
@@ -61,7 +68,7 @@ export function parseSave(raw: string | null): SaveData {
   const board = Array.isArray(data.leaderboard) ? data.leaderboard : []
   return {
     version: 1,
-    locale: data.locale === 'en' || data.locale === 'zh-CN' ? data.locale : '',
+    locale: 'en',
     musicVolume: clamp01(data.musicVolume, base.musicVolume),
     sfxVolume: clamp01(data.sfxVolume, base.sfxVolume),
     muted: data.muted === true,
@@ -70,6 +77,9 @@ export function parseSave(raw: string | null): SaveData {
     quality: data.quality === 'low' || data.quality === 'medium' || data.quality === 'high' ? data.quality : base.quality,
     reducedMotion: data.reducedMotion === true,
     tutorialDone: data.tutorialDone === true,
+    swapWinkEye: data.swapWinkEye === true,
+    showTelemetry: data.showTelemetry !== false,
+    gazeSimMode: data.gazeSimMode === true,
     playerName: typeof data.playerName === 'string' && data.playerName.trim() ? data.playerName.trim().slice(0, 16) : base.playerName,
     leaderboard: board
       .filter((e): e is ScoreEntry => !!e && typeof e === 'object' && typeof (e as ScoreEntry).name === 'string' && Number.isFinite((e as ScoreEntry).score))
@@ -78,9 +88,8 @@ export function parseSave(raw: string | null): SaveData {
   }
 }
 
-/** Insert a run into a bounded, deterministically ordered leaderboard (higher score, then faster, then earlier). */
 export function insertScore(board: ScoreEntry[], entry: ScoreEntry): { board: ScoreEntry[]; rank: number } {
-  const next = [...board, entry].sort((a, b) => b.score - a.score || a.seconds - b.seconds || a.at - b.at).slice(0, LEADERBOARD_SIZE)
+  const next = [...board, entry].sort((a, b) => a.seconds - b.seconds || b.score - a.score || a.at - b.at).slice(0, LEADERBOARD_SIZE)
   return { board: next, rank: next.indexOf(entry) }
 }
 
@@ -102,7 +111,7 @@ export class SaveStore {
     try {
       this.storage?.setItem(SAVE_KEY, JSON.stringify(this.data))
     } catch {
-      // Private browsing or quota: the game keeps working with in-memory settings.
+      // Private browsing or quota: keep in-memory settings.
     }
   }
 }

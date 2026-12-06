@@ -1,33 +1,68 @@
 /**
- * Unified input: keyboard + mouse (pointer lock), gamepad and touch all feed one action state.
- * Gameplay reads `move`, `look` and `pressed()/held()`; it never checks raw keys.
- *
- * Call `endFrame()` once per rendered frame after gameplay consumed edge-triggered presses.
+ * Unified input: webcam eye/face tracker + keyboard/mouse (pointer lock) + gamepad + touch.
+ * Gameplay reads `move`, `look`, `pressed()/held()` and eye telemetry without inspecting raw keys.
  */
-export type Action = 'jump' | 'sprint' | 'dash' | 'pause' | 'confirm' | 'back' | 'interact'
-export type InputMethod = 'keyboard' | 'gamepad' | 'touch'
+export type Action =
+  | 'interact'
+  | 'mouthHold'
+  | 'executeRobots'
+  | 'clearRobot'
+  | 'recenter'
+  | 'toggleEye'
+  | 'toggleSim'
+  | 'pause'
+  | 'confirm'
+  | 'back'
+  | 'jump'
+  | 'sprint'
+  | 'dash'
+
+export type InputMethod = 'eye' | 'keyboard' | 'gamepad' | 'touch'
 
 const KEY_BINDINGS: Record<Action, string[]> = {
-  jump: ['Space'],
-  sprint: ['ShiftLeft', 'ShiftRight'],
-  dash: ['KeyF', 'KeyJ'],
+  interact: ['KeyE'],
+  mouthHold: ['Space'],
+  executeRobots: ['KeyR'],
+  clearRobot: ['KeyQ'],
+  recenter: ['KeyC'],
+  toggleEye: ['KeyV'],
+  toggleSim: ['KeyG'],
   pause: ['Escape', 'KeyP'],
   confirm: ['Enter', 'NumpadEnter'],
-  // Menus handle Escape/Backspace themselves via DOM keydown; `back` is the gamepad B button.
   back: [],
-  interact: ['KeyE'],
+  jump: [],
+  sprint: ['ShiftLeft', 'ShiftRight'],
+  dash: [],
 }
-const MOVE_KEYS = { up: ['KeyW', 'ArrowUp'], down: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'] }
-// Standard gamepad mapping: A=0, B=1, X=2, Y=3, LB=4, RB=5, RT=7, Start=9, L3=10.
-const PAD_BINDINGS: Record<Action, number[]> = { jump: [0], sprint: [4, 10], dash: [2, 5, 7], pause: [9], confirm: [0], back: [1], interact: [3] }
+
+const MOVE_KEYS = {
+  up: ['KeyW', 'ArrowUp'],
+  down: ['KeyS', 'ArrowDown'],
+  left: ['KeyA', 'ArrowLeft'],
+  right: ['KeyD', 'ArrowRight'],
+}
+
+// Standard gamepad mapping: A=0, B=1, X=2, Y=3, LB=4, RB=5, Start=9.
+const PAD_BINDINGS: Record<Action, number[]> = {
+  interact: [0, 5],
+  mouthHold: [4],
+  executeRobots: [2],
+  clearRobot: [1],
+  recenter: [3],
+  toggleEye: [],
+  toggleSim: [],
+  pause: [9],
+  confirm: [0],
+  back: [1],
+  jump: [],
+  sprint: [10],
+  dash: [],
+}
 
 export class Input {
-  /** Movement intent in [-1, 1]: x = strafe right, y = forward. */
   readonly move = { x: 0, y: 0 }
-  /** Camera look delta accumulated since the last `endFrame()` (radians-ish units, pre-sensitivity). */
   readonly look = { x: 0, y: 0 }
   method: InputMethod = 'keyboard'
-  /** Multiplies look deltas; settings screen writes it. */
   sensitivity = 1
   invertY = false
 
@@ -42,18 +77,22 @@ export class Input {
   private listeners: Array<() => void> = []
 
   constructor(private readonly canvas: HTMLCanvasElement) {
-    const on = <K extends keyof WindowEventMap>(target: Window | HTMLElement, type: K, fn: (e: WindowEventMap[K]) => void, opts?: AddEventListenerOptions) => {
+    const on = <K extends keyof WindowEventMap>(
+      target: Window | HTMLElement,
+      type: K,
+      fn: (e: WindowEventMap[K]) => void,
+      opts?: AddEventListenerOptions,
+    ) => {
       target.addEventListener(type, fn as EventListener, opts)
       this.listeners.push(() => target.removeEventListener(type, fn as EventListener, opts))
     }
     on(window, 'keydown', e => {
       if (e.repeat) return
       this.keys.add(e.code)
-      this.method = 'keyboard'
+      if (this.method !== 'eye') this.method = 'keyboard'
       for (const [action, codes] of Object.entries(KEY_BINDINGS) as [Action, string[]][]) {
         if (codes.includes(e.code)) this.pressed_.add(action)
       }
-      // Keep the page from scrolling, but never block typing in text fields (leaderboard name).
       const typing = (e.target as HTMLElement | null)?.matches?.('input, textarea')
       if (!typing && (e.code === 'Space' || e.code.startsWith('Arrow'))) e.preventDefault()
     })
@@ -63,8 +102,9 @@ export class Input {
       if (e.gamepad.index === this.padIndex) this.resetPad()
     })
     on(window, 'mousedown', e => {
-      // Left click dashes while the mouse is captured for camera look.
-      if (document.pointerLockElement === canvas && e.button === 0) this.pressed_.add('dash')
+      if (document.pointerLockElement === canvas && e.button === 0) {
+        this.pressed_.add('interact')
+      }
     })
     on(window, 'mousemove', e => {
       if (document.pointerLockElement !== canvas) return
@@ -73,7 +113,10 @@ export class Input {
     })
   }
 
-  /** Request pointer lock for mouse look (must be called from a user gesture). */
+  triggerAction(action: Action): void {
+    this.pressed_.add(action)
+  }
+
   lockPointer(): void {
     if (this.method !== 'touch' && document.pointerLockElement !== this.canvas) {
       this.canvas.requestPointerLock?.()?.catch?.(() => undefined)
@@ -84,7 +127,6 @@ export class Input {
     if (document.pointerLockElement) document.exitPointerLock()
   }
 
-  /** Touch controls feed these from the on-screen joystick and buttons. */
   setTouchMove(x: number, y: number): void {
     this.method = 'touch'
     this.touchMove.x = x
@@ -110,7 +152,6 @@ export class Input {
     this.padId = ''
   }
 
-  /** Sample once per rendered frame; elapsed time scales continuous stick look only. */
   update(frameSeconds = 1 / 60): void {
     const k = (codes: string[]) => codes.some(code => this.keys.has(code))
     let x = (k(MOVE_KEYS.right) ? 1 : 0) - (k(MOVE_KEYS.left) ? 1 : 0)
@@ -135,19 +176,17 @@ export class Input {
       const rx = dead(pad.axes[2] ?? 0)
       const ry = dead(pad.axes[3] ?? 0)
       const padActive = lx !== 0 || ly !== 0 || rx !== 0 || ry !== 0 || pad.buttons.some(b => b.pressed)
-      if (padActive) this.method = 'gamepad'
+      if (padActive && this.method !== 'eye') this.method = 'gamepad'
       const dx = (pad.buttons[15]?.pressed ? 1 : 0) - (pad.buttons[14]?.pressed ? 1 : 0)
       const dy = (pad.buttons[12]?.pressed ? 1 : 0) - (pad.buttons[13]?.pressed ? 1 : 0)
       if (lx !== 0 || ly !== 0 || dx !== 0 || dy !== 0) {
         x = dx || lx
         y = dy || -ly
       }
-      // Preserve the 60 Hz turn rate at every render frequency.
-      this.look.x += rx * 2.7 * frameSeconds
-      this.look.y += ry * 2.7 * frameSeconds
+      this.look.x += rx * 2.5 * frameSeconds
+      this.look.y += ry * 2.5 * frameSeconds
       for (const [action, buttons] of Object.entries(PAD_BINDINGS) as [Action, number[]][]) {
         if (buttons.some(i => pad.buttons[i]?.pressed)) this.held_.add(action)
-        // Alternate bindings are independent physical presses, even when another is held.
         if (buttons.some(i => pad.buttons[i]?.pressed && !this.padPrev[i])) this.pressed_.add(action)
       }
       this.padPrev = pad.buttons.map(b => b.pressed)
@@ -161,20 +200,14 @@ export class Input {
     return this.held_.has(action)
   }
 
-  /** True once per physical press. */
   pressed(action: Action): boolean {
     return this.pressed_.has(action)
   }
 
-  /**
-   * Read and clear a press. Use this inside fixed simulation steps: several steps can run in one
-   * rendered frame, and a press must trigger exactly one jump/confirm.
-   */
   consume(action: Action): boolean {
     return this.pressed_.delete(action)
   }
 
-  /** Consume the look delta with sensitivity/invert applied. */
   takeLook(): { x: number; y: number } {
     const out = { x: this.look.x * this.sensitivity, y: this.look.y * this.sensitivity * (this.invertY ? -1 : 1) }
     this.look.x = 0

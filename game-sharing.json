@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 2,
+  "title": "Oculus Bloc",
+  "description": "A melancholic VHOLUME-inspired brutalist 3D walking simulator controlled with your eyes: walk where you look with your mouth closed, open your mouth to pause and observe, and wink your right eye to pull levers, unseal blast doors, and awaken the barren monoliths.",
+  "defaultCaptions": {
+    "x": "Walk with your gaze, stop by opening your mouth, and wink your right eye to unseal brutalist concrete blast doors in Oculus Bloc.",
+    "facebook": "Explore a stark brutalist concrete labyrinth and barren monolith wasteland using webcam eye tracking and custom Mirelo sound design in Oculus Bloc.",
+    "reddit": "Oculus Bloc — a brutalist 3D walking simulator where mouth closed walks where you look, mouth open stops to look around, and right-eye wink interacts with doors and levers.",
+    "discord": "Enter Oculus Bloc: eye-controlled brutalist concrete exploration, ocular puzzles, and barren wasteland monoliths."
+  },
+  "assets": {
+    "og": "assets/share/og.png",
+    "favicon": "assets/share/favicon.png"
+  }
+}

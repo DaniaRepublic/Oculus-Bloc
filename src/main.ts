@@ -1,5 +1,7 @@
 import './styles/main.css'
+import { Assets } from './engine/assets'
 import { Audio } from './engine/audio'
+import { EyeTracker } from './engine/eyeTracker'
 import { I18n, resolveLocale } from './engine/i18n'
 import { Input } from './engine/input'
 import { GameLoop } from './engine/loop'
@@ -16,6 +18,8 @@ async function boot(): Promise<void> {
   const i18n = new I18n(resolveLocale(save.data.locale, navigator.languages))
   const input = new Input(canvas)
   const audio = new Audio()
+  const assets = new Assets()
+  const eyeTracker = new EyeTracker()
   let game: Game | undefined
   let lockLostAt = 0
 
@@ -23,7 +27,32 @@ async function boot(): Promise<void> {
     input.sensitivity = d.sensitivity
     input.invertY = d.invertY
     audio.setVolumes(d.musicVolume, d.sfxVolume, d.muted)
-    if (game) game.reducedMotion = d.reducedMotion
+    eyeTracker.swapEyes = d.swapWinkEye
+    if (game) {
+      game.reducedMotion = d.reducedMotion
+      game.gazeSimMode = d.gazeSimMode
+    }
+  }
+
+  const toggleEye = async () => {
+    audio.unlock()
+    if (eyeTracker.isActive) {
+      eyeTracker.disable()
+      input.method = 'keyboard'
+      ui.setEyeStatus(eyeTracker.status, eyeTracker.statusText)
+      if (game?.mode === 'playing') ui.banner('EYE TRACKING DISABLED — MANUAL CONTROLS ACTIVE')
+      return
+    }
+    input.unlockPointer()
+    ui.setEyeStatus('loading', 'Requesting webcam access...')
+    const ok = await eyeTracker.enable()
+    ui.setEyeStatus(eyeTracker.status, eyeTracker.statusText)
+    if (ok) {
+      input.method = 'eye'
+      if (game?.mode === 'playing') ui.banner('OCULAR TRACKING LIVE — CLOSE MOUTH TO WALK')
+    } else if (game?.mode === 'playing') {
+      ui.banner(eyeTracker.statusText.toUpperCase())
+    }
   }
 
   const startRun = (tutorial: boolean) => {
@@ -33,20 +62,22 @@ async function boot(): Promise<void> {
     game.start(tutorial)
     ui.show('hud')
     loop.resetAccumulator()
-    input.lockPointer()
+    if (!eyeTracker.isActive) input.lockPointer()
   }
+
   const pause = () => {
     if (game?.mode !== 'playing') return
     game.pause()
     ui.show('pause')
     input.unlockPointer()
   }
+
   const resume = () => {
     if (game?.mode !== 'paused') return
     game.resume()
     ui.show('hud')
     loop.resetAccumulator()
-    input.lockPointer()
+    if (!eyeTracker.isActive) input.lockPointer()
   }
 
   const ui = new Ui(i18n, save, audio, input, {
@@ -58,22 +89,27 @@ async function boot(): Promise<void> {
       ui.show('title')
       input.unlockPointer()
     },
+    toggleEye: () => void toggleEye(),
+    recenterEye: () => {
+      eyeTracker.recenter()
+      if (game?.mode === 'playing') ui.banner('OCULAR NEUTRAL RECENTERED')
+    },
+    executeRobots: () => game?.executeLevelRobots(),
+    clearRobot: () => game?.clearActiveRobot(),
     settings: patch => {
       const qualityChanged = patch.quality !== undefined && patch.quality !== save.data.quality
       save.update(patch)
       applySettings(save.data)
-      if (patch.locale) i18n.set(patch.locale)
       if (qualityChanged) game?.setQuality(save.data.quality)
     },
   })
   ui.show('boot')
+  eyeTracker.attachPreviewCanvas(ui.previewCanvas)
   applySettings(save.data)
 
-  // Boot: the UI above is already on screen; three.js, Rapier (WASM) and the game load as a
-  // separate chunk behind the progress bar. Preload models/textures here too (engine/assets.ts).
   let loaded = 0
-  const track = <T>(p: Promise<T>): Promise<T> => p.then(v => (ui.setBootProgress(0.1 + (++loaded / 4) * 0.9), v))
-  ui.setBootProgress(0.1)
+  const track = <T>(p: Promise<T>): Promise<T> => p.then(v => (ui.setBootProgress(0.08 + (++loaded / 4) * 0.45), v))
+  ui.setBootProgress(0.08)
   const [{ Game }, { Renderer, suggestQuality }, physics] = await Promise.all([
     track(import('./game/game')),
     track(import('./engine/renderer')),
@@ -87,20 +123,25 @@ async function boot(): Promise<void> {
   }
 
   const renderer = new Renderer(canvas, save.data.quality)
-  game = new Game(renderer, input, audio, {
-    popup: (text, at, kind) => ui.popup(text, at, kind),
-    hurt: () => ui.hurt(),
+  game = new Game(renderer, input, audio, eyeTracker, assets, {
+    banner: text => ui.banner(text),
     hint: hint => ui.hint(hint),
+    winkPulse: () => ui.winkPulse(),
     tutorialDone: () => save.update({ tutorialDone: true }),
     end: run => {
       input.unlockPointer()
-      window.setTimeout(() => ui.showResults(run), run.phase === 'won' ? 1400 : 900)
+      window.setTimeout(() => ui.showResults(run), 1500)
     },
   })
-  game.reducedMotion = save.data.reducedMotion
+  applySettings(save.data)
+
+  await game.preloadInitial(p => ui.setBootProgress(0.55 + p * 0.45))
+  game.preloadDeferred()
+
   if (import.meta.env.DEV) {
     const [{ registerGameTuning }, { tuning }] = await Promise.all([
-      import('../scripts/manus-tuning/adapter.js'), import('./game/tuning'),
+      import('../scripts/manus-tuning/adapter.js'),
+      import('./game/tuning'),
     ])
     await registerGameTuning(tuning)
   }
@@ -110,6 +151,9 @@ async function boot(): Promise<void> {
     beforeFrame: frameSeconds => input.update(frameSeconds),
     step: dt => g.step(dt),
     render: (alpha, frameSeconds) => {
+      if (input.consume('toggleEye')) {
+        void toggleEye()
+      }
       if (input.consume('pause') && performance.now() - lockLostAt > 300) {
         if (g.mode === 'playing') pause()
         else if (g.mode === 'paused' && ui.screen === 'pause') resume()
@@ -117,14 +161,13 @@ async function boot(): Promise<void> {
       ui.frame(frameSeconds)
       loop.paused = g.mode === 'paused'
       g.render(alpha, frameSeconds)
-      if (g.mode === 'playing' || g.mode === 'ended') ui.updateHud(g.run, g.compass())
+      if (g.mode === 'playing' || g.mode === 'ended') ui.updateHud(g.hudSnapshot())
     },
   })
   loop.start()
 
   document.addEventListener('pointerlockchange', () => {
-    // Browsers release pointer lock on Escape without delivering the key: treat that as pause.
-    if (!document.pointerLockElement && g.mode === 'playing' && input.method === 'keyboard') {
+    if (!document.pointerLockElement && g.mode === 'playing' && input.method === 'keyboard' && !eyeTracker.isActive) {
       lockLostAt = performance.now()
       pause()
     }
@@ -134,13 +177,12 @@ async function boot(): Promise<void> {
   })
   window.addEventListener('game:pause', pause)
   canvas.addEventListener('click', () => {
-    if (g.mode === 'playing') input.lockPointer()
+    if (g.mode === 'playing' && !eyeTracker.isActive) input.lockPointer()
   })
   new TouchControls(document.getElementById('ui')!, input, () => g.mode === 'playing')
 
-  window.setTimeout(() => ui.show('title'), 250)
-  // Debug/test hook (read-only use): smoke tests inspect run state through it.
-  ;(window as unknown as { __game: unknown }).__game = { game: g, ui, input, save }
+  window.setTimeout(() => ui.show('title'), 220)
+  ;(window as unknown as { __game: unknown }).__game = { game: g, ui, input, save, eyeTracker }
 }
 
 function safeGet(key: string): string | null {

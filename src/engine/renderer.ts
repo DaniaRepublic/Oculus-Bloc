@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js'
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
 import type { Quality } from './save'
@@ -12,7 +13,44 @@ export const QUALITY_PRESETS: Record<Quality, Preset> = {
   high: { pixelRatio: 2, shadows: true, shadowMap: 2048, bloom: true, antialias: true },
 }
 
-/** Pick a starting quality from device hints; the player can override it in Settings. */
+/**
+ * Per-pixel HDR sanitize pass placed immediately after RenderPass and before UnrealBloomPass.
+ * Replaces non-finite/NaN channels with 0.0 and clamps finite HDR color to a controlled ceiling
+ * so post-process blurs cannot spread NaN artifacts or blow out weathered concrete surfaces.
+ */
+const HdrSanitizeShader = {
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    uMaxHdr: { value: 3.6 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float uMaxHdr;
+    varying vec2 vUv;
+    float sanitizeChannel(float c) {
+      bool finiteVal = (c >= -1.0e20 && c <= 1.0e20);
+      return finiteVal ? clamp(c, 0.0, uMaxHdr) : 0.0;
+    }
+    void main() {
+      vec4 tex = texture2D(tDiffuse, vUv);
+      float a = (tex.a >= 0.0 && tex.a <= 1.0) ? tex.a : 1.0;
+      gl_FragColor = vec4(
+        sanitizeChannel(tex.r),
+        sanitizeChannel(tex.g),
+        sanitizeChannel(tex.b),
+        a
+      );
+    }
+  `,
+}
+
 export function suggestQuality(): Quality {
   const coarse = matchMedia('(pointer: coarse)').matches
   const cores = navigator.hardwareConcurrency ?? 4
@@ -20,13 +58,10 @@ export function suggestQuality(): Quality {
   return 'high'
 }
 
-/**
- * Owns the WebGL renderer, the optional post-processing chain and resize handling.
- * Scenes call `render(scene, camera)`; they never touch the composer directly.
- */
 export class Renderer {
   readonly gl: THREE.WebGLRenderer
   private composer?: EffectComposer
+  private sanitize?: ShaderPass
   private bloom?: UnrealBloomPass
   private preset: Preset
   private scene?: THREE.Scene
@@ -37,7 +72,7 @@ export class Renderer {
     this.gl = new THREE.WebGLRenderer({ canvas, antialias: this.preset.antialias, powerPreference: 'high-performance' })
     this.gl.outputColorSpace = THREE.SRGBColorSpace
     this.gl.toneMapping = THREE.ACESFilmicToneMapping
-    this.gl.toneMappingExposure = 1
+    this.gl.toneMappingExposure = 1.02
     this.gl.shadowMap.type = THREE.PCFSoftShadowMap
     this.applyQuality(quality)
     window.addEventListener('resize', () => this.resize())
@@ -51,9 +86,11 @@ export class Renderer {
     this.preset = QUALITY_PRESETS[quality]
     this.gl.shadowMap.enabled = this.preset.shadows
     this.gl.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.preset.pixelRatio))
+    this.sanitize?.dispose()
     this.bloom?.dispose()
     this.composer?.dispose()
     this.composer = undefined
+    this.sanitize = undefined
     this.bloom = undefined
     this.resize()
   }
@@ -66,7 +103,10 @@ export class Renderer {
     const size = this.gl.getSize(new THREE.Vector2())
     this.composer = new EffectComposer(this.gl)
     this.composer.addPass(new RenderPass(scene, camera))
-    this.bloom = new UnrealBloomPass(size, 0.45, 0.3, 1.6)
+    this.sanitize = new ShaderPass(HdrSanitizeShader)
+    this.composer.addPass(this.sanitize)
+    // Restrained austere bloom: only warm sodium slits and municipal signage accents bloom softly.
+    this.bloom = new UnrealBloomPass(size, 0.24, 0.28, 1.15)
     this.composer.addPass(this.bloom)
     this.composer.addPass(new OutputPass())
     this.composer.setSize(size.x, size.y)
