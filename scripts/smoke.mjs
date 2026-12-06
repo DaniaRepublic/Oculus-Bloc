@@ -107,8 +107,41 @@ try {
   // Enter Puzzle 01 — Intake Bridge (open rails + dual-side VHOLUME landscapes!)
   await page.click('[data-action="play"]')
   await page.waitForSelector('[data-screen="hud"].is-active')
-  await page.waitForTimeout(550)
+  await page.waitForTimeout(450)
   const before = await state(page)
+
+  // Verify 7-step interactive tutorial flow:
+  // Step 1 -> Step 2 (TURN YOUR HEAD TO ROTATE, 2s cumulative) -> Step 3 (OPEN YOUR MOUTH TO WALK, 1s cumulative) -> Step 4 (LOOK AT ROBOT...)
+  const tutRes = await page.evaluate(() => {
+    const { game } = window.__game
+    const stages = []
+    stages.push(game.hudSnapshot().tutorial?.stage)
+    // Step 1 -> Step 2 via turn, then accumulate 2.1s of turning
+    for (let i = 0; i < 45; i += 1) {
+      game['recordTutorialLook'](0.05, 0.02, 0)
+    }
+    stages.push(game.hudSnapshot().tutorial?.stage)
+    const walkText = game.hudSnapshot().tutorial?.text
+    // Accumulate 1.1s of walking
+    game['lastWalking'] = true
+    for (let i = 0; i < 24; i += 1) {
+      game['stepTutorial'](0.05, game.eyeTracker.telemetry())
+    }
+    game['lastWalking'] = false
+    stages.push(game.hudSnapshot().tutorial?.stage)
+    const robotText = game.hudSnapshot().tutorial?.text
+    return { stages, walkText, robotText }
+  })
+  if (
+    tutRes.stages[0] !== 'detect_face' ||
+    tutRes.stages[1] !== 'walk_mouth' ||
+    tutRes.stages[2] !== 'select_robot' ||
+    tutRes.walkText !== 'OPEN YOUR MOUTH TO WALK' ||
+    tutRes.robotText !== 'LOOK AT ROBOT AND RIGHT WINK (hold for 0.2s to register)'
+  ) {
+    throw new Error(`Tutorial step progression mismatch: ${JSON.stringify(tutRes)}`)
+  }
+  console.log('smoke: Tutorial steps 1-4 verified!')
 
   // Walk forward with KeyW
   await page.keyboard.down('KeyW')
@@ -122,9 +155,72 @@ try {
   if (!(afterWalk.run.elapsed > before.run.elapsed)) throw new Error('clock did not run')
   if (moved < 1.5) throw new Error(`player barely moved (${moved.toFixed(2)} m)`)
 
+  // Verify true closest-hit raycast occlusion:
+  // Put player directly along the ray Player -> UNIT-01 -> BLUE CORE behind UNIT-01; robot MUST win!
+  const occTarget = await page.evaluate(() => {
+    const { game } = window.__game
+    const bot = game['world'].robots.get('l1_bot_a')
+    const obj = game['world'].getTarget('obj_l1_blue')
+    // Place player so UNIT-01 sits straight between camera and BLUE CORE
+    const dirX = bot.root.position.x - obj.focusPos.x
+    const dirZ = bot.root.position.z - obj.focusPos.z
+    const len = Math.hypot(dirX, dirZ)
+    const px = bot.root.position.x + (dirX / len) * 4.5
+    const pz = bot.root.position.z + (dirZ / len) * 4.5
+    game['player'].reset({ x: px, y: 0, z: pz })
+    game['cam'].updateFirstPerson(game['player'].position, 1 / 60, 0, 0, true)
+    const camPos = game['cam'].cam.position
+    // Aim strictly at the BLUE CORE behind the robot!
+    const dx = obj.focusPos.x - camPos.x
+    const dy = obj.focusPos.y - camPos.y
+    const dz = obj.focusPos.z - camPos.z
+    game['cam'].reset(Math.atan2(-dx, -dz), Math.atan2(dy, Math.hypot(dx, dz)))
+    game['cam'].updateFirstPerson(game['player'].position, 1 / 60, 0, 0, true)
+    game['updateTargeting']()
+    return game.hudSnapshot().target?.id ?? null
+  })
+  if (occTarget !== 'l1_bot_a') {
+    throw new Error(`Raycast pierced robot! Expected closest hit l1_bot_a, got ${occTarget}`)
+  }
+  console.log('smoke: Closest-hit raycast occlusion verified (robot blocked item behind it)!')
+
+  // Move to unobstructed offset spot, verify teaching an item + Left-Wink / [Q] Level Reset WITHOUT repositioning player!
+  await page.evaluate(() => {
+    const { game } = window.__game
+    game['player'].reset({ x: 3.2, y: 0, z: -4.0 })
+    game['cam'].updateFirstPerson(game['player'].position, 1 / 60, 0, 0, true)
+  })
+  await teachSequence(page, ['l1_bot_a', 'obj_l1_blue'])
+  const resetCheck = await page.evaluate(() => {
+    const { game } = window.__game
+    const tutAfterItem = game.hudSnapshot().tutorial?.text
+    const beforePos = { x: game['player'].position.x, z: game['player'].position.z }
+    const stepsBefore = game.run.robots.l1_bot_a.steps.length
+    game.resetCurrentLevel()
+    const afterPos = { x: game['player'].position.x, z: game['player'].position.z }
+    return {
+      tutAfterItem,
+      stepsBefore,
+      stepsAfter: game.run.robots.l1_bot_a.steps.length,
+      activeTeach: game.run.activeTeachingRobot,
+      moved: Math.hypot(afterPos.x - beforePos.x, afterPos.z - beforePos.z),
+    }
+  })
+  if (
+    resetCheck.tutAfterItem !== "RIGHT WINK AT ROBOT AGAIN TO START THE SEQUENCE (when you're ready)" ||
+    resetCheck.stepsBefore !== 1 ||
+    resetCheck.stepsAfter !== 0 ||
+    resetCheck.activeTeach !== null ||
+    resetCheck.moved > 0.01
+  ) {
+    throw new Error(`Level reset check failed: ${JSON.stringify(resetCheck)}`)
+  }
+  console.log('smoke: Left-wink level reset (no player teleport) + tutorial steps 5-6 verified!')
+
   // Look slightly West-North over the open side rail so we verify landscape visibility on both sides!
   await page.evaluate(() => {
     const { game } = window.__game
+    game['player'].reset({ x: 0, y: 0, z: -2 })
     game['cam'].reset(0.68, -0.06)
     game['cam'].updateFirstPerson(game['player'].position, 1 / 60, 0, 0, true)
   })
@@ -140,9 +236,21 @@ try {
       game.step(1 / 30)
     }
   })
-  if ((await state(page)).run.doors.door_level_1 !== 'open') {
-    throw new Error('Puzzle 01 door did not open after UNIT-01 execution')
+  const p1Done = await page.evaluate(() => {
+    const { game } = window.__game
+    const snap = game.hudSnapshot()
+    return { door: game.run.doors.door_level_1, tutStage: snap.tutorial?.stage, tutText: snap.tutorial?.text }
+  })
+  if (
+    p1Done.door !== 'open' ||
+    p1Done.tutStage !== 'reset_tip' ||
+    p1Done.tutText !== 'IF YOU NEED TO RESET THE LEVEL, DO A LEFT WINK (hold for 0.2s to register)'
+  ) {
+    throw new Error(`Puzzle 01 door/tutorial step 7 check failed: ${JSON.stringify(p1Done)}`)
   }
+  await page.waitForTimeout(250)
+  await page.screenshot({ path: `${out}/03b-tutorial-reset-tip.png` })
+  console.log('smoke: Tutorial step 7 (4s left-wink reset tip after Door 01 opens) verified!')
 
   // Cross into Puzzle 02 — Containment Span (verifies Door 01 seals behind player!)
   await page.evaluate(() => {
@@ -197,18 +305,27 @@ try {
     throw new Error(`expected Puzzle 3 with door_level_2 sealed_behind, got L${lv3.run.level}/${lv3.run.doors.door_level_2}`)
   }
 
-  // Solve Puzzle 03 via real 2-robot simultaneous parallel choreography!
+  // Solve Puzzle 03 SEQUENTIALLY (the exact bug case: first robot delivers Red Relic & holds West Lever,
+  // wait 3 full seconds, then second robot delivers Blue Relic & holds East Lever -> Horizon Gate MUST open!)
   await teachSequence(page, ['l3_bot_a', 'obj_l3_red', 'sock_l3_red', 'st_l3_lever_w'])
+  await page.evaluate(() => {
+    const { game } = window.__game
+    game.executeLevelRobots()
+    for (let i = 0; i < 420 && game.run.robots.l3_bot_a.status !== 'holding'; i += 1) game.step(1 / 30)
+    // Wait 3.0s while UNIT-01 holds West Lever before dispatching UNIT-02!
+    for (let i = 0; i < 90; i += 1) game.step(1 / 30)
+  })
   await teachSequence(page, ['l3_bot_b', 'obj_l3_blue', 'sock_l3_blue', 'st_l3_lever_e'])
   await page.evaluate(() => {
     const { game } = window.__game
     game.executeLevelRobots()
-    for (let i = 0; i < 560 && game.run.doors.door_level_3 !== 'open'; i += 1) game.step(1 / 30)
+    for (let i = 0; i < 480 && game.run.doors.door_level_3 !== 'open'; i += 1) game.step(1 / 30)
   })
   if ((await state(page)).run.doors.door_level_3 !== 'open') {
-    throw new Error('Puzzle 03 simultaneous 2-robot sync lever solve did not open Horizon Gate 03')
+    const dbg = await state(page)
+    throw new Error(`Puzzle 03 sequential solve failed: ${JSON.stringify({ sockets: dbg.run.sockets, heldLevers: dbg.run.heldLevers, stations: dbg.run.stations, a: dbg.run.robots.l3_bot_a, b: dbg.run.robots.l3_bot_b })}`)
   }
-  console.log('smoke: Puzzle 03 2-robot simultaneous sync levers opened Horizon Gate 03!')
+  console.log('smoke: Puzzle 03 2-robot sequential hold levers opened Horizon Gate 03 reliably!')
 
   // Step out through Horizon Gate 03 into Stage 04 — VHOLUME Barren Sanctuary!
   await page.evaluate(() => {

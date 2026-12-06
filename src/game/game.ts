@@ -15,7 +15,6 @@ import {
   applyRobotStepEffect,
   areL3LeversArmed,
   checkLevelTransition,
-  clearRobotProgram,
   createRun,
   currentObjective,
   exteriorBlendForZ,
@@ -24,7 +23,9 @@ import {
   isObeliskUnlocked,
   LEVELS,
   recordRobotStep,
+  releaseRobotLever,
   releaseRobotPad,
+  resetLevelState,
   startTeachingRobot,
   tickRun,
   type BarrierId,
@@ -41,6 +42,27 @@ import { World, type WorldTarget } from './world'
 
 export type Mode = 'attract' | 'playing' | 'paused' | 'ended'
 export type Hint = 'teach' | 'steps' | 'level2' | 'level3' | 'barren'
+
+export type TutorialStage =
+  | 'detect_face'
+  | 'turn_head'
+  | 'walk_mouth'
+  | 'select_robot'
+  | 'select_item'
+  | 'start_robot'
+  | 'wait_door'
+  | 'reset_tip'
+  | 'done'
+
+export type TutorialPrompt = {
+  stage: TutorialStage
+  stepNumber: number
+  totalSteps: number
+  text: string
+  subtext?: string
+  /** 0..1 progress bar when a timed cumulative step is active, otherwise null. */
+  progress: number | null
+}
 
 export type TargetSnapshot = {
   id: string
@@ -63,6 +85,7 @@ export type HudSnapshot = {
   mouthOpen: boolean
   gazeSimMode: boolean
   target: TargetSnapshot | null
+  tutorial: TutorialPrompt | null
   compassAngle: number | null
   compassDist: number
 }
@@ -86,6 +109,9 @@ type RobotExecutionJob = {
 
 const ROBOT_DRIVE_SPEED = 5.4
 const PARTNER_WAIT_MAX_SEC = 4.5
+const TUTORIAL_TURN_TARGET_SEC = 2.0
+const TUTORIAL_WALK_TARGET_SEC = 1.0
+const TUTORIAL_RESET_TIP_SEC = 4.0
 
 export class Game {
   mode: Mode = 'attract'
@@ -98,13 +124,21 @@ export class Game {
   private readonly player: Player
   private readonly cam: FirstPersonCamera
   private readonly activeJobs = new Map<RobotId, RobotExecutionJob>()
+  private readonly raycaster = new THREE.Raycaster()
+  private readonly fallbackDir = new THREE.Vector3()
 
   private time = 0
   private currentTarget: WorldTarget | null = null
   private lastWalking = false
   private lastMouthOpen = false
-  private hintKey: Hint | null = null
   private deferredStarted = false
+
+  // 7-step interactive ocular tutorial state
+  private tutorialActive = false
+  private tutorialStage: TutorialStage = 'done'
+  private tutorialTurnAccum = 0
+  private tutorialWalkAccum = 0
+  private tutorialResetTimer = 0
 
   constructor(
     private readonly renderer: Renderer,
@@ -195,8 +229,14 @@ export class Game {
     this.input.endFrame()
     this.input.takeLook()
     this.audio.setExteriorBlend(0)
-    this.hintKey = tutorial ? 'teach' : null
-    this.hooks.hint(this.hintKey)
+
+    this.tutorialActive = tutorial
+    this.tutorialStage = tutorial ? 'detect_face' : 'done'
+    this.tutorialTurnAccum = 0
+    this.tutorialWalkAccum = 0
+    this.tutorialResetTimer = 0
+
+    this.hooks.hint(null)
     this.hooks.banner('PUZZLE 01 — INTAKE BRIDGE')
   }
 
@@ -229,7 +269,7 @@ export class Game {
     })
   }
 
-  /** Execute every robot in the current level that has at least 1 taught step. */
+  /** Execute every newly programmed robot in the current level without re-launching finished/holding units. */
   executeLevelRobots(): void {
     if (this.mode !== 'playing') return
     const levelRobotIds = LEVELS[this.run.level].robots
@@ -237,7 +277,7 @@ export class Game {
     let launched = 0
     for (const id of levelRobotIds) {
       const bot = this.run.robots[id]
-      if (bot.steps.length > 0 && bot.status !== 'running') {
+      if (bot.steps.length > 0 && (bot.status === 'idle' || bot.status === 'teaching' || bot.status === 'error')) {
         this.launchRobot(id)
         launched += 1
       }
@@ -249,35 +289,38 @@ export class Game {
       this.run.activeTeachingRobot = null
       this.audio.play('robotTeach')
       this.hooks.banner(launched > 1 ? `DISPATCHING ${launched} AUTOMATA` : 'AUTOMATON EXECUTING SEQUENCE')
+      if (this.tutorialActive && this.tutorialStage === 'start_robot') {
+        this.tutorialStage = 'wait_door'
+      }
     }
   }
 
-  /** Clear the currently taught robot's program tape. */
-  clearActiveRobot(): void {
+  /**
+   * Reset the entire current puzzle level back to its starting state
+   * (robots, cargo, pads, barriers, levers, door) WITHOUT repositioning the player.
+   */
+  resetCurrentLevel(): void {
     if (this.mode !== 'playing') return
-    const levelIds = LEVELS[this.run.level].robots
-    if (levelIds.length === 0) return
-    const targets: RobotId[] = []
-    if (this.run.activeTeachingRobot) {
-      targets.push(this.run.activeTeachingRobot)
-    } else if (this.currentTarget?.kind === 'robot') {
-      targets.push(this.currentTarget.id as RobotId)
-    } else {
-      for (const id of levelIds) {
-        if (this.run.robots[id].steps.length > 0 && this.run.robots[id].status !== 'running') {
-          targets.push(id)
-        }
-      }
-      if (targets.length === 0) targets.push(levelIds[0])
+    const level = this.run.level
+    if (level === 4) {
+      this.hooks.banner('HORIZON SANCTUARY — FREE ROAM')
+      return
     }
-    for (const targetId of targets) {
-      clearRobotProgram(this.run, targetId)
-      this.world.updateRobotPath(targetId, [], this.run.robots[targetId].status)
-      this.world.setRobotVisualStatus(targetId, this.run.robots[targetId].status)
+    for (const id of LEVELS[level].robots) {
+      this.activeJobs.delete(id)
     }
+    resetLevelState(this.run, level)
+    this.world.resetLevelVisuals(level)
     this.audio.play('ui')
-    const label = targets.length > 1 ? 'ALL ROBOT STEPS' : `${this.run.robots[targets[0]].callsign} STEPS`
-    this.hooks.banner(`${label} RESET`)
+    this.hooks.banner(`PUZZLE 0${level} RESET`)
+    if (this.tutorialActive && (this.tutorialStage === 'select_item' || this.tutorialStage === 'start_robot')) {
+      this.tutorialStage = 'select_robot'
+    }
+  }
+
+  /** Alias preserved for legacy callers / keybindings. */
+  clearActiveRobot(): void {
+    this.resetCurrentLevel()
   }
 
   step(dt: number): void {
@@ -297,7 +340,7 @@ export class Game {
       this.hooks.banner(this.gazeSimMode ? 'GAZE-WALK SIM ACTIVE — HOLD SPACE TO WALK' : 'MANUAL WASD WALK ACTIVE')
     }
     if (executePressed && playing) this.executeLevelRobots()
-    if (clearPressed && playing) this.clearActiveRobot()
+    if (clearPressed && playing) this.resetCurrentLevel()
 
     this.world.stepDoors(dt)
     this.stepRobots(dt)
@@ -336,12 +379,8 @@ export class Game {
       }
 
       this.run.unranked ||= tuning.unranked
-      const tickRes = tickRun(this.run, dt, res.movedMeters)
-      for (const expiredId of tickRes.expiredLevers) {
-        this.world.setStationActive(expiredId, false)
-        this.audio.play('leverExpire')
-        this.hooks.banner('SYNC LEVER RELEASED — DISPATCH BOTH UNITS TO PULL TOGETHER')
-      }
+      tickRun(this.run, dt, res.movedMeters)
+      this.stepTutorial(dt, eye)
 
       // Level progression: cross into the next stage -> blast door SLAMS SHUT behind player!
       const transition = checkLevelTransition(this.run, this.player.position.z)
@@ -352,13 +391,10 @@ export class Game {
         const lv = LEVELS[transition.newLevel]
         this.hooks.banner(`BULKHEAD SEALED BEHIND YOU — ${lv.code}: ${lv.name}`)
         if (transition.newLevel === 2) {
-          this.hintKey = 'level2'
           this.hooks.hint('level2')
         } else if (transition.newLevel === 3) {
-          this.hintKey = 'level3'
           this.hooks.hint('level3')
         } else if (transition.newLevel === 4) {
-          this.hintKey = 'barren'
           this.hooks.hint('barren')
         }
       }
@@ -384,14 +420,17 @@ export class Game {
       const look = this.mode === 'playing' ? this.input.takeLook() : { x: 0, y: 0 }
       const eyeStep = this.eyeTracker.update(frameSeconds, this.input.sensitivity, this.input.invertY)
       if (this.mode === 'playing') {
-        this.cam.applyLook(look.x + eyeStep.lookX, look.y + eyeStep.lookY)
+        const totalLookX = look.x + eyeStep.lookX
+        const totalLookY = look.y + eyeStep.lookY
+        this.cam.applyLook(totalLookX, totalLookY)
+        this.recordTutorialLook(frameSeconds, totalLookX, totalLookY)
         if (eyeStep.winked) {
           this.hooks.winkPulse()
           this.tryInteract(true)
         }
         if (eyeStep.leftWinked) {
           this.hooks.winkPulse()
-          this.clearActiveRobot()
+          this.resetCurrentLevel()
         }
       }
       const foot = this.player.interpolatedFootPosition(alpha)
@@ -402,11 +441,157 @@ export class Game {
     this.renderer.render(this.world.scene, this.cam.cam)
   }
 
+  private stepTutorial(dt: number, eye: EyeTelemetry): void {
+    if (!this.tutorialActive) return
+
+    if (this.tutorialStage === 'detect_face') {
+      if (this.eyeTracker.isActive && eye.faceDetected) {
+        this.tutorialStage = 'turn_head'
+      } else if (!this.eyeTracker.isActive && this.lastWalking) {
+        // Non-webcam fallback: starting to move advances smoothly out of face detection
+        this.tutorialStage = 'turn_head'
+      }
+      return
+    }
+
+    if (this.tutorialStage === 'walk_mouth') {
+      if (this.lastWalking) {
+        this.tutorialWalkAccum += dt
+        if (this.tutorialWalkAccum >= TUTORIAL_WALK_TARGET_SEC) {
+          this.advanceToRobotTutorial()
+        }
+      }
+      return
+    }
+
+    if (this.tutorialStage === 'reset_tip') {
+      this.tutorialResetTimer = Math.max(0, this.tutorialResetTimer - dt)
+      if (this.tutorialResetTimer <= 0) {
+        this.tutorialStage = 'done'
+        this.tutorialActive = false
+        this.hooks.tutorialDone()
+      }
+    }
+  }
+
+  private recordTutorialLook(frameSeconds: number, lookX: number, lookY: number): void {
+    if (!this.tutorialActive) return
+    const turned = Math.hypot(lookX, lookY) > 0.0004
+    if (!turned) return
+
+    if (this.tutorialStage === 'detect_face' && !this.eyeTracker.isActive) {
+      this.tutorialStage = 'turn_head'
+    }
+    if (this.tutorialStage === 'turn_head') {
+      this.tutorialTurnAccum += frameSeconds
+      if (this.tutorialTurnAccum >= TUTORIAL_TURN_TARGET_SEC) {
+        this.tutorialStage = 'walk_mouth'
+      }
+    }
+  }
+
+  private advanceToRobotTutorial(): void {
+    if (this.run.doors.door_level_1 !== 'locked') {
+      this.triggerResetTip()
+      return
+    }
+    if (this.run.activeTeachingRobot) {
+      const bot = this.run.robots[this.run.activeTeachingRobot]
+      this.tutorialStage = bot.steps.length > 0 ? 'start_robot' : 'select_item'
+      return
+    }
+    this.tutorialStage = 'select_robot'
+  }
+
+  private triggerResetTip(): void {
+    if (!this.tutorialActive || this.tutorialStage === 'reset_tip' || this.tutorialStage === 'done') return
+    this.tutorialStage = 'reset_tip'
+    this.tutorialResetTimer = TUTORIAL_RESET_TIP_SEC
+  }
+
+  private buildTutorialPrompt(): TutorialPrompt | null {
+    if (!this.tutorialActive || this.tutorialStage === 'done' || this.tutorialStage === 'wait_door') return null
+    switch (this.tutorialStage) {
+      case 'detect_face':
+        return {
+          stage: 'detect_face',
+          stepNumber: 1,
+          totalSteps: 7,
+          text: this.eyeTracker.isActive
+            ? 'LOOK AT CAMERA TO DETECT YOUR FACE'
+            : 'ENABLE CAMERA [V] TO DETECT YOUR FACE',
+          subtext: this.eyeTracker.isActive
+            ? 'Click your face in the monitor to lock on'
+            : 'Or turn / move with mouse & WASD to continue',
+          progress: null,
+        }
+      case 'turn_head':
+        return {
+          stage: 'turn_head',
+          stepNumber: 2,
+          totalSteps: 7,
+          text: 'TURN YOUR HEAD TO ROTATE',
+          subtext: `${Math.min(TUTORIAL_TURN_TARGET_SEC, this.tutorialTurnAccum).toFixed(1)}s / ${TUTORIAL_TURN_TARGET_SEC.toFixed(1)}s`,
+          progress: Math.min(1, this.tutorialTurnAccum / TUTORIAL_TURN_TARGET_SEC),
+        }
+      case 'walk_mouth':
+        return {
+          stage: 'walk_mouth',
+          stepNumber: 3,
+          totalSteps: 7,
+          text: 'OPEN YOUR MOUTH TO WALK',
+          subtext: `${Math.min(TUTORIAL_WALK_TARGET_SEC, this.tutorialWalkAccum).toFixed(1)}s / ${TUTORIAL_WALK_TARGET_SEC.toFixed(1)}s`,
+          progress: Math.min(1, this.tutorialWalkAccum / TUTORIAL_WALK_TARGET_SEC),
+        }
+      case 'select_robot':
+        return {
+          stage: 'select_robot',
+          stepNumber: 4,
+          totalSteps: 7,
+          text: 'LOOK AT ROBOT AND RIGHT WINK (hold for 0.2s to register)',
+          progress: null,
+        }
+      case 'select_item':
+        return {
+          stage: 'select_item',
+          stepNumber: 5,
+          totalSteps: 7,
+          text: 'RIGHT WINK AT ITEMS TO GIVE ROBOT A SEQUENCE OF ACTIONS',
+          progress: null,
+        }
+      case 'start_robot':
+        return {
+          stage: 'start_robot',
+          stepNumber: 6,
+          totalSteps: 7,
+          text: "RIGHT WINK AT ROBOT AGAIN TO START THE SEQUENCE (when you're ready)",
+          progress: null,
+        }
+      case 'reset_tip':
+        return {
+          stage: 'reset_tip',
+          stepNumber: 7,
+          totalSteps: 7,
+          text: 'IF YOU NEED TO RESET THE LEVEL, DO A LEFT WINK (hold for 0.2s to register)',
+          subtext: `${Math.ceil(this.tutorialResetTimer)}s`,
+          progress: Math.max(0, Math.min(1, this.tutorialResetTimer / TUTORIAL_RESET_TIP_SEC)),
+        }
+    }
+  }
+
   private releasePadForRobot(robotId: RobotId): void {
     const released = releaseRobotPad(this.run, robotId)
     if (!released) return
     this.world.setPadPressed(released, false)
     this.syncBarriers()
+  }
+
+  private releaseLeverForRobot(robotId: RobotId): void {
+    const released = releaseRobotLever(this.run, robotId)
+    if (!released) return
+    if (this.run.doors.door_level_3 === 'locked') {
+      this.world.setStationActive(released, false)
+    }
   }
 
   private syncBarriers(): void {
@@ -418,10 +603,13 @@ export class Game {
   private launchRobot(robotId: RobotId): void {
     const bot = this.run.robots[robotId]
     if (!bot || bot.steps.length === 0) return
-    // Leaving any previously held pad immediately releases that pad & re-seals its barrier unless first step stays on the same pad.
     const firstStep = bot.steps[0]
+    // Leaving any previously held pad or lever immediately releases it unless first step stays on that same target.
     if (bot.holdingPad && !(firstStep.action === 'hold' && firstStep.targetId === bot.holdingPad)) {
       this.releasePadForRobot(robotId)
+    }
+    if (bot.holdingLever && !(firstStep.action === 'operate' && firstStep.targetId === bot.holdingLever)) {
+      this.releaseLeverForRobot(robotId)
     }
     bot.status = 'running'
     bot.lastMessage = `EXECUTING ${bot.steps.length} STEP(S)...`
@@ -445,7 +633,6 @@ export class Game {
     const dest = target.waypointPos.clone()
     const from = actor.root.position.clone()
 
-    // For floor Hold Pads, drive directly onto the center of the pressure plate!
     if (step.action === 'hold') {
       return [dest]
     }
@@ -503,9 +690,12 @@ export class Game {
       const dist = Math.hypot(dx, dz)
 
       if (dist > 0.12) {
-        // Stepping off a held pad immediately releases the pad & re-engages its barrier!
+        // Stepping off a held pad or held Puzzle 03 lever immediately releases it!
         if (botState.holdingPad) {
           this.releasePadForRobot(robotId)
+        }
+        if (botState.holdingLever) {
+          this.releaseLeverForRobot(robotId)
         }
         const targetYaw = Math.atan2(dx, dz)
         const deltaYaw = Math.atan2(Math.sin(targetYaw - actor.yaw), Math.cos(targetYaw - actor.yaw))
@@ -579,6 +769,9 @@ export class Game {
         this.audio.play('padHold')
         this.hooks.banner(outcome.message)
       }
+      if (outcome.releasedLever && this.run.doors.door_level_3 === 'locked') {
+        this.world.setStationActive(outcome.releasedLever, false)
+      }
       if (outcome.pickedUp) {
         this.world.attachCargoToRobot(outcome.pickedUp, robotId)
         this.audio.play('robotPickup')
@@ -590,6 +783,9 @@ export class Game {
       if (step.action === 'operate') {
         this.world.setStationActive(step.targetId as StationId, true)
         this.audio.play('lever')
+        if (!outcome.openedDoor) {
+          this.hooks.banner(outcome.message)
+        }
       }
 
       if (outcome.openedDoor) {
@@ -602,10 +798,8 @@ export class Game {
             ? 'HORIZON GATE OPEN — STEP OUT INTO THE VHOLUME LANDSCAPE'
             : `PUZZLE 0${this.run.level} SOLVED — WALK THROUGH BLAST DOOR`,
         )
-        if (this.hintKey === 'teach' || this.hintKey === 'steps') {
-          this.hintKey = null
-          this.hooks.hint(null)
-          this.hooks.tutorialDone()
+        if (outcome.openedDoor === 'door_level_1') {
+          this.triggerResetTip()
         }
       }
 
@@ -616,8 +810,8 @@ export class Game {
         job.waypointIndex = 0
         job.dwell = 0.32
       } else {
-        // Keep 'holding' status if robot is holding a pressure pad; otherwise mark 'done'
-        botState.status = botState.holdingPad ? 'holding' : 'done'
+        // Keep 'holding' status if robot is holding a pressure pad or a spring-loaded lever; otherwise mark 'done'
+        botState.status = botState.holdingPad || botState.holdingLever ? 'holding' : 'done'
         this.world.setRobotVisualStatus(robotId, botState.status)
         this.refreshRobotPath(robotId)
         this.activeJobs.delete(robotId)
@@ -645,7 +839,7 @@ export class Game {
       return
     }
 
-    // 2. Dispatch Console (runs all programmed robots in the level simultaneously)
+    // 2. Dispatch Console (runs all newly programmed robots in the level simultaneously)
     if (target.kind === 'dispatch') {
       this.executeLevelRobots()
       return
@@ -664,6 +858,9 @@ export class Game {
         this.launchRobot(botId)
         this.audio.play('robotTeach')
         this.hooks.banner(`${bot.callsign} EXECUTING ${bot.steps.length} STEP(S)`)
+        if (this.tutorialActive && this.tutorialStage === 'start_robot') {
+          this.tutorialStage = 'wait_door'
+        }
         return
       }
       if (startTeachingRobot(this.run, botId, viaWink)) {
@@ -673,9 +870,8 @@ export class Game {
         this.refreshRobotPath(botId)
         this.audio.play('robotTeach')
         this.hooks.banner(`TEACHING ${bot.callsign} — WINK PADS, CORES, SOCKETS OR LEVERS`)
-        if (this.hintKey === 'teach') {
-          this.hintKey = 'steps'
-          this.hooks.hint('steps')
+        if (this.tutorialActive && this.tutorialStage === 'select_robot') {
+          this.tutorialStage = 'select_item'
         }
       }
       return
@@ -710,6 +906,9 @@ export class Game {
         this.refreshRobotPath(teachingId)
         const bot = this.run.robots[teachingId]
         this.hooks.banner(`${bot.callsign} STEP ${bot.steps.length}: ${step.label}`)
+        if (this.tutorialActive && this.tutorialStage === 'select_item') {
+          this.tutorialStage = 'start_robot'
+        }
       } else if (rec.reason === 'full') {
         this.audio.play('robotError')
         this.hooks.banner('TAPE FULL (MAX 4 STEPS) — WINK ROBOT OR PRESS [R] TO RUN')
@@ -717,13 +916,22 @@ export class Game {
     }
   }
 
+  /**
+   * Closest-hit 3D raycast targeting:
+   * Intersects center camera ray against per-target hit volumes AND solid bulkheads/doors,
+   * strictly stopping at the nearest intersection so foreground robots ALWAYS block targets behind them.
+   */
   private updateTargeting(): void {
     const eyePos = this.cam.cam.position
     const fwd = this.cam.forward()
-    const toTarget = new THREE.Vector3()
 
-    let best: WorldTarget | null = null
-    let bestScore = Infinity
+    // Ensure moving robot transforms are current before raycasting their attached hit volumes
+    for (const id of LEVELS[this.run.level].robots) {
+      this.world.robots.get(id)?.root.updateMatrixWorld(true)
+    }
+
+    const activeTargets = new Map<string, WorldTarget>()
+    const candidates: THREE.Object3D[] = []
 
     for (const t of this.world.targets) {
       if (t.level !== this.run.level) continue
@@ -732,15 +940,50 @@ export class Game {
         const cargo = this.world.cargos.get(t.id as ObjectId)
         if (cargo && (cargo.carriedBy || cargo.lockedInSocket)) continue
       }
-      toTarget.subVectors(t.focusPos, eyePos)
-      const dist = toTarget.length()
+      activeTargets.set(t.id, t)
+      candidates.push(t.hitMesh)
+    }
+    for (const occ of this.world.occluders) {
+      candidates.push(occ)
+    }
+
+    // 1. Primary strict closest-hit raycast along camera forward ray
+    this.raycaster.near = 0.25
+    this.raycaster.far = 42
+    this.raycaster.set(eyePos, fwd)
+    const hits = this.raycaster.intersectObjects(candidates, false)
+    if (hits.length > 0) {
+      const closest = hits[0]
+      const hitId = closest.object.userData?.targetId as string | undefined
+      if (!hitId) {
+        // Blocked by a solid wall or closed blast door
+        this.currentTarget = null
+        return
+      }
+      const target = activeTargets.get(hitId) ?? null
+      this.currentTarget = target && closest.distance <= target.range ? target : null
+      return
+    }
+
+    // 2. Tight occlusion-verified fallback when gaze grazes near a thin target (never pierces a robot/wall!)
+    let best: WorldTarget | null = null
+    let bestScore = Infinity
+
+    for (const t of activeTargets.values()) {
+      this.fallbackDir.subVectors(t.focusPos, eyePos)
+      const dist = this.fallbackDir.length()
       if (dist > t.range || dist < 0.35) continue
-      toTarget.divideScalar(dist)
-      const dot = fwd.dot(toTarget)
-      if (dot < 0.9) continue
+      this.fallbackDir.divideScalar(dist)
+      const dot = fwd.dot(this.fallbackDir)
+      if (dot < 0.985) continue
 
       const score = (1 - dot) * 480 + dist * 0.03
       if (score < bestScore) {
+        // Verify unobstructed line-of-sight: a closer robot or wall must block this candidate
+        this.raycaster.far = dist + 1.5
+        this.raycaster.set(eyePos, this.fallbackDir)
+        const los = this.raycaster.intersectObjects(candidates, false)
+        if (los.length > 0 && los[0].object !== t.hitMesh) continue
         bestScore = score
         best = t
       }
@@ -768,12 +1011,13 @@ export class Game {
         } else if (this.run.activeTeachingRobot === bot.id && bot.steps.length > 0) {
           actionPrompt = `WINK / [E] TO RUN ${bot.callsign} (${bot.steps.length} STEPS)`
         } else if (bot.status === 'holding') {
-          actionPrompt = `HOLDING PAD — WINK / [E] TO REASSIGN ${bot.callsign}`
+          const heldLabel = bot.holdingLever ? 'LEVER' : 'PAD'
+          actionPrompt = `HOLDING ${heldLabel} — WINK / [E] TO REASSIGN ${bot.callsign}`
         } else {
           actionPrompt = `WINK / [E] TO TEACH ${bot.callsign}`
         }
       } else if (t.kind === 'dispatch') {
-        actionPrompt = 'WINK / [E] TO LAUNCH BOTH ROBOTS TOGETHER'
+        actionPrompt = 'WINK / [E] TO LAUNCH PROGRAMMED ROBOTS TOGETHER'
       } else if (t.kind === 'monolith') {
         locked = !isObeliskUnlocked(this.run)
         ready = !locked
@@ -822,6 +1066,7 @@ export class Game {
       mouthOpen: this.lastMouthOpen,
       gazeSimMode: this.gazeSimMode,
       target,
+      tutorial: this.buildTutorialPrompt(),
       compassAngle,
       compassDist,
     }

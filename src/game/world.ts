@@ -36,6 +36,7 @@ export type WorldTarget = {
   requiresLock: boolean
   focusPos: THREE.Vector3
   waypointPos: THREE.Vector3
+  hitMesh: THREE.Mesh
   statusMat?: THREE.MeshStandardMaterial
   ringMesh?: THREE.Mesh
   leverArm?: THREE.Object3D
@@ -189,6 +190,7 @@ export class World {
   readonly pads = new Map<PadId, PadActor>()
   readonly barriers = new Map<BarrierId, BarrierActor>()
   readonly doors = new Map<DoorId, DoorSpec>()
+  readonly occluders: THREE.Mesh[] = []
 
   private readonly fog: THREE.FogExp2
   private readonly skyUniforms: {
@@ -206,6 +208,7 @@ export class World {
   private readonly facadeMat: THREE.MeshStandardMaterial
   private readonly steelMat: THREE.MeshStandardMaterial
   private readonly railMetalMat: THREE.MeshStandardMaterial
+  private readonly hitMat: THREE.MeshBasicMaterial
 
   constructor(private readonly physics: Physics, shadowMapSize: number) {
     this.fog = new THREE.FogExp2(BRIDGE_FOG.getHex(), 0.0062)
@@ -261,6 +264,8 @@ export class World {
     })
     this.steelMat = new THREE.MeshStandardMaterial({ color: '#3b403e', roughness: 0.56, metalness: 0.52 })
     this.railMetalMat = new THREE.MeshStandardMaterial({ color: '#4c5250', roughness: 0.48, metalness: 0.62 })
+    // Invisible to renderer, 100% raycastable by THREE.Raycaster for exact closest-hit targeting.
+    this.hitMat = new THREE.MeshBasicMaterial({ visible: false })
 
     this.monolithBeamMat = new THREE.MeshBasicMaterial({
       color: '#9ecbff',
@@ -529,6 +534,67 @@ export class World {
     this.setAtmosphere(0)
   }
 
+  /** Reset visual positions, states, and door lock for a single puzzle level without moving the player. */
+  resetLevelVisuals(level: LevelNumber): void {
+    if (level === 4) return
+    const doorId: DoorId = level === 1 ? 'door_level_1' : level === 2 ? 'door_level_2' : 'door_level_3'
+    const door = this.doors.get(doorId)
+    if (door && door.open) {
+      this.setDoorOpen(doorId, false)
+    }
+    for (const bot of this.robots.values()) {
+      if (bot.level !== level) continue
+      bot.root.position.copy(bot.homePos)
+      bot.yaw = bot.homeYaw
+      bot.root.rotation.y = bot.homeYaw
+      bot.visualRoot.position.y = 0
+      bot.target.focusPos.set(bot.homePos.x, 1.35, bot.homePos.z)
+      bot.target.waypointPos.set(bot.homePos.x, 0, bot.homePos.z)
+      bot.pathLine.visible = false
+      this.setRobotVisualStatus(bot.id, 'idle')
+    }
+    for (const cargo of this.cargos.values()) {
+      if (cargo.level !== level) continue
+      this.returnCargoHome(cargo.id)
+    }
+    for (const sock of this.sockets.values()) {
+      if (sock.level !== level) continue
+      sock.target.active = false
+      sock.statusMat.color.copy(sock.baseColor)
+      sock.statusMat.emissive.copy(sock.baseColor)
+      sock.statusMat.emissiveIntensity = 1.25
+      for (const cm of sock.target.conduitMats) {
+        cm.color.copy(sock.baseColor)
+        cm.emissive.copy(sock.baseColor)
+        cm.emissiveIntensity = 0.34
+      }
+    }
+    for (const pad of this.pads.values()) {
+      if (pad.level !== level) continue
+      pad.pressProgress = 0
+      pad.plateMesh.position.y = 0.08
+      this.setPadPressed(pad.id, false)
+    }
+    if (level === 2) {
+      for (const bar of this.barriers.values()) {
+        bar.open = false
+        bar.progress = 0
+        bar.barsGroup.position.y = 0
+        bar.barsGroup.visible = true
+        bar.barMat.opacity = 0.72
+      }
+    }
+    for (const t of this.targets) {
+      if (t.level === level && t.kind === 'station') {
+        t.active = false
+        t.lockProgress = 0
+        t.leverTargetAngle = -0.62
+        if (t.leverArm) t.leverArm.rotation.x = -0.62
+        this.setStationActive(t.id as StationId, false)
+      }
+    }
+  }
+
   stepDoors(dt: number): void {
     for (const d of this.doors.values()) {
       const target = d.open ? 1 : 0
@@ -722,6 +788,7 @@ export class World {
     mesh.castShadow = true
     mesh.receiveShadow = true
     this.scene.add(mesh)
+    this.occluders.push(mesh)
 
     const collider = RAPIER.ColliderDesc.cuboid(width / 2, height / 2, thickness / 2)
     const body = this.physics.addKinematic(mesh, collider)
@@ -864,6 +931,12 @@ export class World {
     pathLine.visible = false
     this.scene.add(pathLine)
 
+    // Moving raycast hit volume parented directly to robot.root so foreground robots always block items behind them.
+    const hitMesh = new THREE.Mesh(new THREE.BoxGeometry(1.45, 2.15, 1.45), this.hitMat)
+    hitMesh.position.set(0, 1.08, 0)
+    hitMesh.userData.targetId = id
+    root.add(hitMesh)
+
     const target: WorldTarget = {
       id,
       kind: 'robot',
@@ -874,6 +947,7 @@ export class World {
       requiresLock: false,
       focusPos: new THREE.Vector3(x, 1.35, z),
       waypointPos: new THREE.Vector3(x, 0, z),
+      hitMesh,
       conduitMats: [],
       active: false,
       lockProgress: 0,
@@ -953,6 +1027,11 @@ export class World {
     light.position.set(x, 1.85, z)
     this.scene.add(light)
 
+    const hitMesh = new THREE.Mesh(new THREE.BoxGeometry(1.55, 1.65, 1.55), this.hitMat)
+    hitMesh.position.set(x, 0.88, z)
+    hitMesh.userData.targetId = id
+    this.scene.add(hitMesh)
+
     const target: WorldTarget = {
       id,
       kind: 'object',
@@ -963,6 +1042,7 @@ export class World {
       requiresLock: false,
       focusPos: new THREE.Vector3(x, 1.25, z),
       waypointPos: new THREE.Vector3(x, 0, z),
+      hitMesh,
       conduitMats: [],
       active: false,
       lockProgress: 0,
@@ -1028,6 +1108,11 @@ export class World {
     light.position.set(x, 1.9, z)
     this.scene.add(light)
 
+    const hitMesh = new THREE.Mesh(new THREE.BoxGeometry(2.05, 1.65, 2.05), this.hitMat)
+    hitMesh.position.set(x, 0.85, z)
+    hitMesh.userData.targetId = id
+    this.scene.add(hitMesh)
+
     const target: WorldTarget = {
       id,
       kind: 'socket',
@@ -1038,6 +1123,7 @@ export class World {
       requiresLock: false,
       focusPos: new THREE.Vector3(x, 1.05, z),
       waypointPos: new THREE.Vector3(x, 0, z),
+      hitMesh,
       statusMat,
       accentColor: col.clone(),
       conduitMats,
@@ -1102,6 +1188,11 @@ export class World {
     light.position.set(x, 1.2, z)
     this.scene.add(light)
 
+    const hitMesh = new THREE.Mesh(new THREE.BoxGeometry(2.45, 0.9, 2.45), this.hitMat)
+    hitMesh.position.set(x, 0.45, z)
+    hitMesh.userData.targetId = id
+    this.scene.add(hitMesh)
+
     const target: WorldTarget = {
       id,
       kind: 'pad',
@@ -1112,6 +1203,7 @@ export class World {
       requiresLock: false,
       focusPos: new THREE.Vector3(x, 0.45, z),
       waypointPos: new THREE.Vector3(x, 0, z),
+      hitMesh,
       statusMat,
       accentColor: col.clone(),
       conduitMats,
@@ -1252,6 +1344,11 @@ export class World {
 
     this.physics.addStaticBox(new THREE.Vector3(x, 0.82, z), new THREE.Vector3(1.18, 1.64, 1.0))
 
+    const hitMesh = new THREE.Mesh(new THREE.BoxGeometry(1.6, 2.1, 1.6), this.hitMat)
+    hitMesh.position.set(x, 1.05, z)
+    hitMesh.userData.targetId = id
+    this.scene.add(hitMesh)
+
     this.targets.push({
       id,
       kind: 'station',
@@ -1262,6 +1359,7 @@ export class World {
       requiresLock: false,
       focusPos: new THREE.Vector3(x + frontDir.x * 0.35, 1.32, z + frontDir.z * 0.35),
       waypointPos: new THREE.Vector3(x + frontDir.x * 1.45, 0, z + frontDir.z * 1.45),
+      hitMesh,
       leverArm: armGroup,
       leverTargetAngle: -0.62,
       statusMat,
@@ -1286,6 +1384,11 @@ export class World {
     screen.rotation.x = -0.35
     this.scene.add(screen)
 
+    const hitMesh = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.65, 1.2), this.hitMat)
+    hitMesh.position.set(x, 0.82, z)
+    hitMesh.userData.targetId = id
+    this.scene.add(hitMesh)
+
     this.targets.push({
       id,
       kind: 'dispatch',
@@ -1296,6 +1399,7 @@ export class World {
       requiresLock: false,
       focusPos: new THREE.Vector3(x, 1.3, z),
       waypointPos: new THREE.Vector3(x, 0, z),
+      hitMesh,
       statusMat: mat,
       conduitMats: [],
       active: false,
@@ -1330,22 +1434,28 @@ export class World {
 
     // ─── SOLID FRONT & BACK ISOLATION BULKHEADS ───
     // South Back Wall behind spawn
-    this.addBlock(0, 5.8, 7.2, 24.2, 11.6, 1.4, this.concreteWallMat, true)
+    this.occluders.push(this.addBlock(0, 5.8, 7.2, 24.2, 11.6, 1.4, this.concreteWallMat, true))
 
     // Bulkhead 01 (between Puzzle 01 & Puzzle 02 at z = -28.0)
-    this.addBlock(-7.6, 5.8, -28.0, 9.4, 11.6, 1.5, this.concreteWallMat, true)
-    this.addBlock(7.6, 5.8, -28.0, 9.4, 11.6, 1.5, this.concreteWallMat, true)
-    this.addBlock(0, 8.5, -28.0, 5.8, 6.2, 1.5, this.concreteDarkMat, true)
+    this.occluders.push(
+      this.addBlock(-7.6, 5.8, -28.0, 9.4, 11.6, 1.5, this.concreteWallMat, true),
+      this.addBlock(7.6, 5.8, -28.0, 9.4, 11.6, 1.5, this.concreteWallMat, true),
+      this.addBlock(0, 8.5, -28.0, 5.8, 6.2, 1.5, this.concreteDarkMat, true),
+    )
 
     // Bulkhead 02 (between Puzzle 02 & Puzzle 03 at z = -64.0)
-    this.addBlock(-7.6, 5.8, -64.0, 9.4, 11.6, 1.5, this.concreteWallMat, true)
-    this.addBlock(7.6, 5.8, -64.0, 9.4, 11.6, 1.5, this.concreteWallMat, true)
-    this.addBlock(0, 8.5, -64.0, 5.8, 6.2, 1.5, this.concreteDarkMat, true)
+    this.occluders.push(
+      this.addBlock(-7.6, 5.8, -64.0, 9.4, 11.6, 1.5, this.concreteWallMat, true),
+      this.addBlock(7.6, 5.8, -64.0, 9.4, 11.6, 1.5, this.concreteWallMat, true),
+      this.addBlock(0, 8.5, -64.0, 5.8, 6.2, 1.5, this.concreteDarkMat, true),
+    )
 
     // Monumental Exterior Bulkhead 03 (separating Puzzle 03 from the VHOLUME Horizon Landscape at z = -104.0)
-    this.addBlock(-19.5, 12.0, -104.0, 30.0, 24.0, 2.4, this.concreteWallMat, true)
-    this.addBlock(19.5, 12.0, -104.0, 30.0, 24.0, 2.4, this.concreteWallMat, true)
-    this.addBlock(0, 16.0, -104.0, 9.0, 16.0, 2.4, this.concreteDarkMat, true)
+    this.occluders.push(
+      this.addBlock(-19.5, 12.0, -104.0, 30.0, 24.0, 2.4, this.concreteWallMat, true),
+      this.addBlock(19.5, 12.0, -104.0, 30.0, 24.0, 2.4, this.concreteWallMat, true),
+      this.addBlock(0, 16.0, -104.0, 9.0, 16.0, 2.4, this.concreteDarkMat, true),
+    )
   }
 
   /** Sculpted VHOLUME canyon/mesa terrain and distant megastructures visible on BOTH West & East sides and beyond Door 03. */
@@ -1453,9 +1563,9 @@ export class World {
     this.addSign(0, 7.1, -27.15, 0, '01', 'INTAKE BRIDGE', 5.4, 1.5, '#3b9cff')
     this.addBlastDoor('door_level_1', 0, -28.0, 5.8, 5.4, 'PUZZLE 02')
 
-    this.addRobot('l1_bot_a', 1, 'UNIT-01', -3.2, -8.8, 0.25)
-    this.addCargoObject('obj_l1_blue', 1, 'BLUE CORE', 'blue_cube', -5.8, -15.2)
-    this.addCargoObject('obj_l1_red', 1, 'RED WEIGHT', 'red_cyl', 5.8, -15.2)
+    this.addRobot('l1_bot_a', 1, 'UNIT-01', -1.8, -7.8, 0.22)
+    this.addCargoObject('obj_l1_blue', 1, 'BLUE CORE', 'blue_cube', -6.8, -15.2)
+    this.addCargoObject('obj_l1_red', 1, 'RED WEIGHT', 'red_cyl', 6.8, -15.2)
 
     const cSock = this.addConduitRun(
       [
@@ -1561,7 +1671,7 @@ export class World {
     // Matching Sockets wired to Twin Sync Levers
     const cSockW = this.addConduitRun(
       [
-        new THREE.Vector3(-6.2, 0.06, -88.5),
+        new THREE.Vector3(-3.4, 0.06, -88.5),
         new THREE.Vector3(-7.8, 0.06, -88.5),
         new THREE.Vector3(-7.8, 0.06, -96.5),
       ],
@@ -1569,14 +1679,14 @@ export class World {
     )
     const cSockE = this.addConduitRun(
       [
-        new THREE.Vector3(6.2, 0.06, -88.5),
+        new THREE.Vector3(3.4, 0.06, -88.5),
         new THREE.Vector3(7.8, 0.06, -88.5),
         new THREE.Vector3(7.8, 0.06, -96.5),
       ],
       COL_BLUE,
     )
-    this.addSocket('sock_l3_red', 3, 'WEST RED SOCKET', 'red', -6.2, -88.5, [cSockW])
-    this.addSocket('sock_l3_blue', 3, 'EAST BLUE SOCKET', 'blue', 6.2, -88.5, [cSockE])
+    this.addSocket('sock_l3_red', 3, 'WEST RED SOCKET', 'red', -3.4, -88.5, [cSockW])
+    this.addSocket('sock_l3_blue', 3, 'EAST BLUE SOCKET', 'blue', 3.4, -88.5, [cSockE])
 
     // Twin Synchronized Gate Levers 15.6m apart (impossible for 1 robot within 2.2s spring return!)
     const cLeverW = this.addConduitRun(
@@ -1687,6 +1797,11 @@ export class World {
 
     this.physics.addStaticBox(new THREE.Vector3(0, 0.56 + monoHeight / 2, -178), new THREE.Vector3(4.5, monoHeight, 4.5))
 
+    const monoHit = new THREE.Mesh(new THREE.BoxGeometry(5.2, monoHeight, 5.2), this.hitMat)
+    monoHit.position.set(0, 0.56 + monoHeight / 2, -178)
+    monoHit.userData.targetId = 'st_horizon_obelisk'
+    this.scene.add(monoHit)
+
     this.targets.push({
       id: 'st_horizon_obelisk',
       kind: 'monolith',
@@ -1697,6 +1812,7 @@ export class World {
       requiresLock: false,
       focusPos: new THREE.Vector3(0, 3.6, -175.5),
       waypointPos: new THREE.Vector3(0, 0, -173),
+      hitMesh: monoHit,
       statusMat: monoStatusMat,
       ringMesh: monoRing,
       accentColor: COL_BLUE.clone(),

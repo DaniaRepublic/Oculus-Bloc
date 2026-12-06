@@ -557,6 +557,67 @@ kbd.b { border-color: var(--vermilion); color: var(--vermilion); }
 }
 .hint.is-active { opacity: 1; transform: translate(-50%, 0); }
 
+/* 7-Step Interactive Ocular Tutorial Bar */
+.tutorial-prompt {
+  position: absolute;
+  left: 50%;
+  bottom: calc(22px + var(--safe-b));
+  transform: translate(-50%, 10px);
+  min-width: min(360px, calc(100vw - 600px));
+  max-width: min(540px, calc(100vw - 600px));
+  padding: 10px 18px;
+  background: rgba(21, 23, 20, 0.92);
+  border: 1px solid var(--amber);
+  border-left: 4px solid var(--vermilion);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: center;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.2s ease, transform 0.2s ease, visibility 0s linear 0.2s;
+}
+.tutorial-prompt.is-active {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+.tutorial-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  color: var(--amber);
+}
+.tutorial-step { white-space: nowrap; }
+.tutorial-sub { color: var(--stone); letter-spacing: 0.08em; }
+.tutorial-text {
+  font-size: clamp(13px, 1.45vw, 16px);
+  font-weight: 700;
+  letter-spacing: 0.11em;
+  color: var(--chalk);
+  line-height: 1.35;
+}
+.tutorial-bar {
+  width: 100%;
+  height: 5px;
+  background: var(--slab-2);
+  border: 1px solid var(--slab-3);
+  overflow: hidden;
+}
+.tutorial-bar i {
+  display: block;
+  height: 100%;
+  background: var(--sage);
+  transform-origin: left;
+  transform: scaleX(0);
+  transition: transform 0.08s linear;
+}
+
 /* ─── Modals ────────────────────────────────────────────────────────────── */
 .screen-modal { display: grid; place-items: center; background: rgba(15, 17, 14, 0.72); backdrop-filter: blur(5px); -webkit-backdrop-filter: blur(5px); }
 .modal {
@@ -670,6 +731,16 @@ body.has-touch .robot-deck { left: 50%; transform: translateX(-50%); bottom: cal
   .hud-locomotion { display: none; }
   .hud-obj { max-width: 34vw; }
   .hint { display: none; }
+  .tutorial-prompt {
+    bottom: auto;
+    top: calc(74px + var(--safe-t));
+    min-width: 0;
+    max-width: min(440px, calc(100vw - 260px));
+    padding: 6px 12px;
+    gap: 3px;
+  }
+  .tutorial-text { font-size: 12px; letter-spacing: 0.08em; }
+  .tutorial-head { font-size: 9px; }
 }
 @media (max-width: 720px) {
   .eye-pip { width: 146px; }

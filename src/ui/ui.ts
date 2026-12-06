@@ -222,6 +222,33 @@ export class Ui {
 
     this.renderRobotDeck(snap.run)
 
+    // 7-step interactive tutorial overlay (takes visual priority over static hints while active)
+    const tutEl = this.q<HTMLElement>('.tutorial-prompt')
+    const hintEl = this.q<HTMLElement>('.hint')
+    if (snap.tutorial) {
+      tutEl.classList.add('is-active')
+      hintEl.classList.remove('is-active')
+      this.set('tutStep', `STEP ${snap.tutorial.stepNumber} / ${snap.tutorial.totalSteps}`)
+      this.set('tutText', snap.tutorial.text)
+      const subEl = this.q<HTMLElement>('.tutorial-sub')
+      if (snap.tutorial.subtext) {
+        subEl.classList.remove('is-hidden')
+        this.set('tutSub', snap.tutorial.subtext)
+      } else {
+        subEl.classList.add('is-hidden')
+      }
+      const barWrap = this.q<HTMLElement>('.tutorial-bar')
+      if (snap.tutorial.progress !== null) {
+        barWrap.classList.remove('is-hidden')
+        this.q<HTMLElement>('.tutorial-bar i').style.transform = `scaleX(${Math.max(0.02, Math.min(1, snap.tutorial.progress))})`
+      } else {
+        barWrap.classList.add('is-hidden')
+      }
+    } else {
+      tutEl.classList.remove('is-active')
+      hintEl.classList.toggle('is-active', Boolean(this.hintKey))
+    }
+
     const pip = this.q<HTMLElement>('.eye-pip')
     pip.classList.toggle('is-hidden', !this.save.data.showTelemetry)
     pip.classList.toggle('is-live', eyeLive)
@@ -573,7 +600,7 @@ export class Ui {
     <div class="title-controls-strip">
       <div><b>OPEN MOUTH / SPACE</b><span>Walk forward</span></div>
       <div><b>CLOSE MOUTH</b><span>Stand still &amp; turn head</span></div>
-      <div><b>R-WINK [E] · L-WINK [Q]</b><span>Interact / Reset steps</span></div>
+      <div><b>R-WINK [E] · L-WINK [Q]</b><span>Interact / Reset level</span></div>
     </div>
     <nav class="menu">
       <button data-nav class="btn btn-primary" data-action="play"><span data-i18n="menu.play"></span></button>
@@ -662,6 +689,14 @@ export class Ui {
   </div>
 
   <div class="banner"></div>
+  <div class="tutorial-prompt" aria-live="polite">
+    <div class="tutorial-head">
+      <span class="tutorial-step" data-slot="tutStep">STEP 1 / 7</span>
+      <span class="tutorial-sub is-hidden" data-slot="tutSub"></span>
+    </div>
+    <strong class="tutorial-text" data-slot="tutText"></strong>
+    <div class="tutorial-bar is-hidden"><i></i></div>
+  </div>
   <div class="hint"><span></span></div>
 
   <div class="touch">

@@ -27,7 +27,7 @@ export const DEFAULT_CONFIG = {
     /** Left-eye closure score required to register a step-reset wink (lower = more sensitive). */
     leftWinkThreshold: 0.4,
     /** Sustained hold time (seconds) required to register an intentional wink (filters involuntary blinks). */
-    winkHoldSeconds: 0.3,
+    winkHoldSeconds: 0.2,
     /** Seconds of sustained gaze required to lock an Ocular Surveillance Pylon. */
     gazeLockSeconds: 1.05,
   },

@@ -31,7 +31,7 @@ export type SaveData = {
   leftWinkThreshold: number
   /** Seconds a wink must be held before registering (filters out involuntary blinks). */
   winkHoldSeconds: number
-  /** Internal revision for ocular defaults migration (4 = 40°/s turn, R 0.30, L 0.40, 0.30s hold). */
+  /** Internal revision for ocular & tutorial defaults migration (5 = 40°/s turn, R 0.30, L 0.40, 0.20s hold, 7-step tutorial). */
   winkDefaultRev?: number
   /** Show compact ocular telemetry monitor in HUD. */
   showTelemetry: boolean
@@ -62,8 +62,8 @@ export function defaultSave(): SaveData {
     headTurnSpeedDeg: 40,
     rightWinkThreshold: 0.3,
     leftWinkThreshold: 0.4,
-    winkHoldSeconds: 0.3,
-    winkDefaultRev: 4,
+    winkHoldSeconds: 0.2,
+    winkDefaultRev: 5,
     showTelemetry: true,
     gazeSimMode: false,
     playerName: 'OBSERVER',
@@ -97,7 +97,7 @@ export function parseSave(raw: string | null): SaveData {
     invertY: data.invertY === true,
     quality: data.quality === 'low' || data.quality === 'medium' || data.quality === 'high' ? data.quality : base.quality,
     reducedMotion: data.reducedMotion === true,
-    tutorialDone: data.tutorialDone === true,
+    tutorialDone: data.winkDefaultRev === 5 ? data.tutorialDone === true : false,
     swapWinkEye: data.swapWinkEye === true,
     invertEyeX: data.invertEyeX === true,
     headTurnAngleDeg:
@@ -105,15 +105,19 @@ export function parseSave(raw: string | null): SaveData {
         ? Math.min(45, Math.max(10, Math.round(data.headTurnAngleDeg)))
         : base.headTurnAngleDeg,
     headTurnSpeedDeg:
-      data.winkDefaultRev === 4 && typeof data.headTurnSpeedDeg === 'number' && Number.isFinite(data.headTurnSpeedDeg)
+      (data.winkDefaultRev === 5 || data.winkDefaultRev === 4) &&
+      typeof data.headTurnSpeedDeg === 'number' &&
+      Number.isFinite(data.headTurnSpeedDeg)
         ? Math.min(120, Math.max(15, Math.round(data.headTurnSpeedDeg)))
         : base.headTurnSpeedDeg,
     rightWinkThreshold:
-      data.winkDefaultRev === 4 && typeof data.rightWinkThreshold === 'number' && Number.isFinite(data.rightWinkThreshold)
+      (data.winkDefaultRev === 5 || data.winkDefaultRev === 4) &&
+      typeof data.rightWinkThreshold === 'number' &&
+      Number.isFinite(data.rightWinkThreshold)
         ? Math.min(0.85, Math.max(0.1, Math.round(data.rightWinkThreshold * 100) / 100))
         : base.rightWinkThreshold,
     leftWinkThreshold:
-      (data.winkDefaultRev === 4 || data.winkDefaultRev === 3) &&
+      (data.winkDefaultRev === 5 || data.winkDefaultRev === 4 || data.winkDefaultRev === 3) &&
       typeof data.leftWinkThreshold === 'number' &&
       Number.isFinite(data.leftWinkThreshold)
         ? Math.min(0.85, Math.max(0.1, Math.round(data.leftWinkThreshold * 100) / 100))
@@ -121,10 +125,10 @@ export function parseSave(raw: string | null): SaveData {
           ? Math.min(0.85, Math.max(0.1, Math.round(data.winkThreshold * 100) / 100))
           : base.leftWinkThreshold,
     winkHoldSeconds:
-      typeof data.winkHoldSeconds === 'number' && Number.isFinite(data.winkHoldSeconds)
+      data.winkDefaultRev === 5 && typeof data.winkHoldSeconds === 'number' && Number.isFinite(data.winkHoldSeconds)
         ? Math.min(0.8, Math.max(0.05, Math.round(data.winkHoldSeconds * 100) / 100))
         : base.winkHoldSeconds,
-    winkDefaultRev: 4,
+    winkDefaultRev: 5,
     showTelemetry: data.showTelemetry !== false,
     gazeSimMode: data.gazeSimMode === true,
     playerName: typeof data.playerName === 'string' && data.playerName.trim() ? data.playerName.trim().slice(0, 16) : base.playerName,
@@ -151,7 +155,7 @@ export class SaveStore {
       raw = null
     }
     this.data = parseSave(raw)
-    if (raw && !raw.includes('"winkDefaultRev":4')) {
+    if (raw && !raw.includes('"winkDefaultRev":5')) {
       try {
         this.storage?.setItem(SAVE_KEY, JSON.stringify(this.data))
       } catch {

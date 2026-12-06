@@ -13,14 +13,15 @@ import {
   isObjectAccessible,
   isObeliskUnlocked,
   recordRobotStep,
+  releaseRobotLever,
   releaseRobotPad,
+  resetLevelState,
   startTeachingRobot,
-  SYNC_LEVER_WINDOW_SEC,
   tickRun,
 } from '../src/game/rules'
 
 describe('Oculus Bloc — 3-Puzzle Escalating Automation Rules', () => {
-  it('Puzzle 01 (1 robot): rejects decoy Red Weight, unlocks Door 01 with Blue Core + Lever, and seals Door 01 behind player', () => {
+  it('Puzzle 01 (1 robot): rejects decoy Red Weight, blocks re-picking seated core, unlocks Door 01, and seals behind player', () => {
     const run = createRun()
     expect(run.level).toBe(1)
     expect(run.totalLevels).toBe(3)
@@ -55,6 +56,10 @@ describe('Oculus Bloc — 3-Puzzle Escalating Automation Rules', () => {
     expect(s2.openedDoor).toBe('door_level_1')
     expect(run.doors.door_level_1).toBe('open')
     expect(run.levelsSolved).toBe(1)
+
+    // Already-seated Blue Core cannot be ripped back out of its socket
+    const rePick = applyRobotStepEffect(run, 'l1_bot_a', { action: 'pickup', targetId: 'obj_l1_blue', label: 'TAKE BLUE CORE' })
+    expect(rePick.ok).toBe(false)
 
     // Crossing threshold seals Door 01 behind the player & enters Puzzle 02
     expect(checkLevelTransition(run, -28).transitioned).toBe(false)
@@ -109,13 +114,9 @@ describe('Oculus Bloc — 3-Puzzle Escalating Automation Rules', () => {
     expect(tr.newLevel).toBe(3)
   })
 
-  it('Puzzle 03 (2 robots — parallel sync): levers expire after 2.2s if pulled solo, open Horizon Gate when pulled together', () => {
+  it('Puzzle 03 (2 robots — spring-loaded dual hold levers): solo impossible, opens Door 03 reliably regardless of arrival timing or order', () => {
     const run = createRun()
     run.level = 3
-
-    // Levers cannot be pulled before both relics are placed in matching sockets
-    expect(areL3LeversArmed(run)).toBe(false)
-    expect(applyRobotStepEffect(run, 'l3_bot_a', { action: 'operate', targetId: 'st_l3_lever_w', label: 'PULL WEST LEVER' }).ok).toBe(false)
 
     // Place both relics in matching sockets
     expect(applyRobotStepEffect(run, 'l3_bot_a', { action: 'pickup', targetId: 'obj_l3_red', label: 'TAKE RED RELIC' }).ok).toBe(true)
@@ -124,28 +125,67 @@ describe('Oculus Bloc — 3-Puzzle Escalating Automation Rules', () => {
     expect(applyRobotStepEffect(run, 'l3_bot_b', { action: 'place', targetId: 'sock_l3_blue', label: 'PLACE EAST BLUE SOCKET' }).ok).toBe(true)
     expect(areL3LeversArmed(run)).toBe(true)
 
-    // Solo attempt: pull West Lever, then wait 2.5s (less than solo crossing time of 3.2s) -> lever snaps back!
-    const pullW1 = applyRobotStepEffect(run, 'l3_bot_a', { action: 'operate', targetId: 'st_l3_lever_w', label: 'PULL WEST LEVER' })
-    expect(pullW1.ok).toBe(true)
-    expect(run.stations.st_l3_lever_w).toBe(true)
-    const tickRes = tickRun(run, SYNC_LEVER_WINDOW_SEC + 0.3, 15.6)
-    expect(tickRes.expiredLevers).toContain('st_l3_lever_w')
+    // Solo attempt: UNIT-01 holds West Lever, then leaves it to pull East Lever -> West Lever snaps back, Door 03 stays locked!
+    const soloW = applyRobotStepEffect(run, 'l3_bot_a', { action: 'operate', targetId: 'st_l3_lever_w', label: 'HOLD WEST LEVER' })
+    expect(soloW.ok).toBe(true)
+    expect(run.heldLevers.st_l3_lever_w).toBe('l3_bot_a')
+    expect(releaseRobotLever(run, 'l3_bot_a')).toBe('st_l3_lever_w')
     expect(run.stations.st_l3_lever_w).toBe(false)
+    const soloE = applyRobotStepEffect(run, 'l3_bot_a', { action: 'operate', targetId: 'st_l3_lever_e', label: 'HOLD EAST LEVER' })
+    expect(soloE.ok).toBe(true)
     expect(run.doors.door_level_3).toBe('locked')
 
-    // Simultaneous 2-robot pull within 2.2s opens monumental Horizon Gate 03!
-    expect(applyRobotStepEffect(run, 'l3_bot_a', { action: 'operate', targetId: 'st_l3_lever_w', label: 'PULL WEST LEVER' }).ok).toBe(true)
-    tickRun(run, 0.8, 0)
-    const pullE = applyRobotStepEffect(run, 'l3_bot_b', { action: 'operate', targetId: 'st_l3_lever_e', label: 'PULL EAST LEVER' })
-    expect(pullE.ok).toBe(true)
-    expect(pullE.openedDoor).toBe('door_level_3')
+    // Even if UNIT-01 holds East Lever for 10 seconds while player teaches UNIT-02 to hold West Lever sequentially -> Door 03 ALWAYS opens!
+    tickRun(run, 10.0, 0)
+    expect(run.heldLevers.st_l3_lever_e).toBe('l3_bot_a')
+    expect(run.stations.st_l3_lever_e).toBe(true)
+    const partnerW = applyRobotStepEffect(run, 'l3_bot_b', { action: 'operate', targetId: 'st_l3_lever_w', label: 'HOLD WEST LEVER' })
+    expect(partnerW.ok).toBe(true)
+    expect(partnerW.openedDoor).toBe('door_level_3')
     expect(run.doors.door_level_3).toBe('open')
+
+    // Also works when levers are held BEFORE sockets are finished: placing the final relic immediately opens Door 03!
+    const runReverse = createRun()
+    runReverse.level = 3
+    expect(applyRobotStepEffect(runReverse, 'l3_bot_a', { action: 'operate', targetId: 'st_l3_lever_w', label: 'HOLD WEST LEVER' }).ok).toBe(true)
+    expect(applyRobotStepEffect(runReverse, 'l3_bot_b', { action: 'operate', targetId: 'st_l3_lever_e', label: 'HOLD EAST LEVER' }).ok).toBe(true)
+    expect(runReverse.doors.door_level_3).toBe('locked')
+    // Sockets filled directly -> Door 03 opens!
+    runReverse.sockets.sock_l3_red = 'obj_l3_red'
+    runReverse.robots.l3_bot_b.holding = 'obj_l3_blue'
+    const finalPlace = applyRobotStepEffect(runReverse, 'l3_bot_b', { action: 'place', targetId: 'sock_l3_blue', label: 'PLACE EAST BLUE SOCKET' })
+    expect(finalPlace.ok).toBe(true)
+    expect(finalPlace.openedDoor).toBe('door_level_3')
 
     // Step through Horizon Gate -> seals behind player into Stage 04 Barren Sanctuary
     const tr = checkLevelTransition(run, -108.0)
     expect(tr.transitioned).toBe(true)
     expect(tr.closedDoor).toBe('door_level_3')
     expect(tr.newLevel).toBe(4)
+  })
+
+  it('resetLevelState resets only the current puzzle cleanly while preserving earlier sealed doors', () => {
+    const run = createRun()
+    run.doors.door_level_1 = 'sealed_behind'
+    run.sockets.sock_l1_blue = 'obj_l1_blue'
+    run.level = 2
+
+    startTeachingRobot(run, 'l2_bot_a')
+    recordRobotStep(run, 'l2_bot_a', { action: 'hold', targetId: 'pad_l2_red', label: 'HOLD EAST RED PAD' })
+    applyRobotStepEffect(run, 'l2_bot_a', { action: 'hold', targetId: 'pad_l2_red', label: 'HOLD EAST RED PAD' })
+    applyRobotStepEffect(run, 'l2_bot_b', { action: 'pickup', targetId: 'obj_l2_blue', label: 'TAKE BLUE CORE' })
+    applyRobotStepEffect(run, 'l2_bot_b', { action: 'place', targetId: 'sock_l2_blue', label: 'PLACE EAST BLUE SOCKET' })
+
+    expect(resetLevelState(run)).toBe(true)
+    expect(run.activeTeachingRobot).toBeNull()
+    expect(run.pads.pad_l2_red).toBeNull()
+    expect(run.sockets.sock_l2_blue).toBeNull()
+    expect(run.robots.l2_bot_a.steps).toHaveLength(0)
+    expect(run.robots.l2_bot_a.holdingPad).toBeNull()
+    expect(run.robots.l2_bot_a.status).toBe('idle')
+    // Earlier sealed Level 1 stays intact
+    expect(run.doors.door_level_1).toBe('sealed_behind')
+    expect(run.sockets.sock_l1_blue).toBe('obj_l1_blue')
   })
 
   it('Stage 04 Horizon Sanctuary: open landscape with unlocked Horizon Monolith (no extra puzzle)', () => {

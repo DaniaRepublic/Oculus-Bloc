@@ -10,11 +10,11 @@
  *   EAST RED PAD lowers the West Red Barrier (around BLUE CORE -> EAST BLUE SOCKET), and
  *   WEST BLUE PAD lowers the East Blue Barrier (around RED CORE -> WEST RED SOCKET).
  *   One unit must remain standing on a pad holding a barrier open while its partner retrieves & places the core.
- * - Puzzle 03 (SYNCHRONIZED VIADUCT — 2 Robots: Parallel Timing Automation):
+ * - Puzzle 03 (SYNCHRONIZED VIADUCT — 2 Robots: Dual-Hold Actuation):
  *   Impossible with 1 robot. Sort RED RELIC -> WEST RED SOCKET and BLUE RELIC -> EAST BLUE SOCKET
- *   to arm twin Horizon Gate levers 15.6m apart. Pulling either lever starts a 2.2s spring-return timer
- *   (shorter than one robot's 3.2s crossing time), so both units must run in parallel and pull
- *   WEST RED LEVER and EAST BLUE LEVER together to open the monumental Horizon Gate.
+ *   to power twin spring-loaded Horizon Gate levers 15.6m apart. Each lever stays pulled ONLY while a robot
+ *   holds it (leaving snaps it back up), so both robots must hold WEST RED LEVER and EAST BLUE LEVER
+ *   simultaneously while both sockets are energized to open the monumental Horizon Gate.
  * - Stage 04 (HORIZON SANCTUARY):
  *   No puzzle — Blast Door 03 seals behind the player and opens onto an expansive VHOLUME barren landscape
  *   with a free-roam Horizon Monolith to conclude the pilgrimage whenever ready.
@@ -46,6 +46,7 @@ export type SocketId =
 
 export type PadId = 'pad_l2_red' | 'pad_l2_blue'
 export type BarrierId = 'bar_l2_red' | 'bar_l2_blue'
+export type LeverHoldId = 'st_l3_lever_w' | 'st_l3_lever_e'
 
 export type StationId =
   | 'st_l1_lever'
@@ -73,6 +74,7 @@ export type RobotState = {
   status: RobotStatus
   holding: ObjectId | null
   holdingPad: PadId | null
+  holdingLever: LeverHoldId | null
   lastMessage: string
 }
 
@@ -128,12 +130,6 @@ export const LEVEL_EXIT_DOOR: Record<1 | 2 | 3, { door: DoorId; sealBelowZ: numb
   3: { door: 'door_level_3', sealBelowZ: -107.0, nextLevel: 4 },
 }
 
-/**
- * Spring-return duration (seconds) for Puzzle 03's twin synchronized levers (15.6m apart).
- * At 5.4 m/s, one robot takes ~3.2s to cross between levers (making solo completion impossible),
- * while two robots dispatched together pull both comfortably within < 1.0s.
- */
-export const SYNC_LEVER_WINDOW_SEC = 2.2
 export const MAX_ROBOT_STEPS = 4
 
 export type RunState = {
@@ -145,11 +141,8 @@ export type RunState = {
   robots: Record<RobotId, RobotState>
   sockets: Record<SocketId, ObjectId | null>
   pads: Record<PadId, RobotId | null>
+  heldLevers: Record<LeverHoldId, RobotId | null>
   stations: Record<StationId, boolean>
-  leverTimers: {
-    st_l3_lever_w: number
-    st_l3_lever_e: number
-  }
   doors: Record<DoorId, DoorStatus>
   levelsSolved: number
   totalLevels: number
@@ -169,6 +162,7 @@ function makeRobot(id: RobotId, level: 1 | 2 | 3, callsign: 'UNIT-01' | 'UNIT-02
     status: 'idle',
     holding: null,
     holdingPad: null,
+    holdingLever: null,
     lastMessage: 'AWAITING INSTRUCTION',
   }
 }
@@ -198,15 +192,15 @@ export function createRun(unranked = false): RunState {
       pad_l2_red: null,
       pad_l2_blue: null,
     },
+    heldLevers: {
+      st_l3_lever_w: null,
+      st_l3_lever_e: null,
+    },
     stations: {
       st_l1_lever: false,
       st_l3_lever_w: false,
       st_l3_lever_e: false,
       st_horizon_obelisk: false,
-    },
-    leverTimers: {
-      st_l3_lever_w: 0,
-      st_l3_lever_e: 0,
     },
     doors: {
       door_level_1: 'locked',
@@ -232,6 +226,10 @@ export function isObjectAccessible(run: RunState, objectId: ObjectId): boolean {
   const req = OBJECT_BARRIER[objectId]
   if (!req) return true
   return isBarrierOpen(run, req.barrier)
+}
+
+export function isObjectSeated(run: RunState, objectId: ObjectId): boolean {
+  return Object.values(run.sockets).includes(objectId)
 }
 
 export function areL3LeversArmed(run: RunState): boolean {
@@ -269,6 +267,55 @@ export function releaseRobotPad(run: RunState, robotId: RobotId): PadId | null {
   return padId
 }
 
+/** Release any Puzzle 03 spring-loaded hold lever currently held by `robotId` (snaps lever back if Door 03 is still locked). */
+export function releaseRobotLever(run: RunState, robotId: RobotId): LeverHoldId | null {
+  const bot = run.robots[robotId]
+  if (!bot || !bot.holdingLever) return null
+  const leverId = bot.holdingLever
+  bot.holdingLever = null
+  if (run.heldLevers[leverId] === robotId) {
+    run.heldLevers[leverId] = null
+  }
+  if (run.doors.door_level_3 === 'locked') {
+    run.stations[leverId] = false
+  }
+  return leverId
+}
+
+/** Reset only the specified level (default `run.level`) back to its initial state without moving the player. */
+export function resetLevelState(run: RunState, level: LevelNumber = run.level): boolean {
+  if (level === 4) return false
+  run.activeTeachingRobot = null
+
+  for (const id of LEVELS[level].robots) {
+    const prev = run.robots[id]
+    run.robots[id] = makeRobot(id, prev.level, prev.callsign)
+  }
+
+  if (level === 1) {
+    run.sockets.sock_l1_blue = null
+    run.stations.st_l1_lever = false
+    if (run.doors.door_level_1 === 'open') run.doors.door_level_1 = 'locked'
+  } else if (level === 2) {
+    run.sockets.sock_l2_red = null
+    run.sockets.sock_l2_blue = null
+    run.pads.pad_l2_red = null
+    run.pads.pad_l2_blue = null
+    if (run.doors.door_level_2 === 'open') run.doors.door_level_2 = 'locked'
+  } else if (level === 3) {
+    run.sockets.sock_l3_red = null
+    run.sockets.sock_l3_blue = null
+    run.heldLevers.st_l3_lever_w = null
+    run.heldLevers.st_l3_lever_e = null
+    run.stations.st_l3_lever_w = false
+    run.stations.st_l3_lever_e = false
+    if (run.doors.door_level_3 === 'open') run.doors.door_level_3 = 'locked'
+  }
+
+  recomputeScore(run)
+  return true
+}
+
 /** Enter Teach Mode for a robot in the current level. */
 export function startTeachingRobot(run: RunState, robotId: RobotId, viaWink = false): boolean {
   const bot = run.robots[robotId]
@@ -276,7 +323,9 @@ export function startTeachingRobot(run: RunState, robotId: RobotId, viaWink = fa
 
   if (run.activeTeachingRobot && run.activeTeachingRobot !== robotId) {
     const prev = run.robots[run.activeTeachingRobot]
-    if (prev.status === 'teaching') prev.status = prev.holdingPad ? 'holding' : 'idle'
+    if (prev.status === 'teaching') {
+      prev.status = prev.holdingPad || prev.holdingLever ? 'holding' : 'idle'
+    }
   }
 
   if (bot.status === 'done' || bot.status === 'error' || bot.status === 'holding') {
@@ -320,8 +369,8 @@ export function clearRobotProgram(run: RunState, robotId: RobotId): void {
   const bot = run.robots[robotId]
   if (!bot || bot.status === 'running') return
   bot.steps = []
-  bot.status = run.activeTeachingRobot === robotId ? 'teaching' : bot.holdingPad ? 'holding' : 'idle'
-  bot.lastMessage = bot.holdingPad ? 'HOLDING PAD — STEPS CLEARED' : 'SEQUENCE CLEARED'
+  bot.status = run.activeTeachingRobot === robotId ? 'teaching' : bot.holdingPad || bot.holdingLever ? 'holding' : 'idle'
+  bot.lastMessage = bot.holdingPad || bot.holdingLever ? 'HOLDING POSITION — STEPS CLEARED' : 'SEQUENCE CLEARED'
 }
 
 export type StepEffectOutcome = {
@@ -330,6 +379,8 @@ export type StepEffectOutcome = {
   pickedUp?: ObjectId
   placed?: { objectId: ObjectId; socketId: SocketId }
   heldPad?: PadId
+  heldLever?: LeverHoldId
+  releasedLever?: LeverHoldId
   rejectedObject?: ObjectId
   openedDoor?: DoorId
   solvedLevel?: LevelNumber
@@ -365,6 +416,11 @@ export function applyRobotStepEffect(run: RunState, robotId: RobotId, step: Robo
 
   if (step.action === 'pickup') {
     const objId = step.targetId as ObjectId
+    if (isObjectSeated(run, objId)) {
+      bot.status = 'error'
+      bot.lastMessage = 'OBJECT ALREADY SEATED IN SOCKET'
+      return { ok: false, message: `${bot.callsign}: OBJECT IS ALREADY INSTALLED IN ITS SOCKET` }
+    }
     const req = OBJECT_BARRIER[objId]
     if (req && !isBarrierOpen(run, req.barrier)) {
       bot.status = 'error'
@@ -425,7 +481,7 @@ export function applyRobotStepEffect(run: RunState, robotId: RobotId, step: Robo
     }
   }
 
-  // Operate station (Puzzle 01 gate lever or Puzzle 03 twin synchronized levers)
+  // Operate station (Puzzle 01 gate lever or Puzzle 03 twin spring-loaded hold levers)
   const stId = step.targetId as StationId
   if (stId === 'st_l1_lever') {
     if (run.sockets.sock_l1_blue !== 'obj_l1_blue') {
@@ -446,28 +502,36 @@ export function applyRobotStepEffect(run: RunState, robotId: RobotId, step: Robo
   }
 
   if (stId === 'st_l3_lever_w' || stId === 'st_l3_lever_e') {
-    if (!areL3LeversArmed(run)) {
+    const occupier = run.heldLevers[stId]
+    if (occupier && occupier !== robotId) {
       bot.status = 'error'
-      bot.lastMessage = 'UNPOWERED — FILL RED & BLUE SOCKETS FIRST'
-      return {
-        ok: false,
-        message: `${bot.callsign}: PLACE BOTH RED & BLUE RELICS IN MATCHING SOCKETS FIRST`,
-      }
+      bot.lastMessage = 'LEVER ALREADY HELD BY PARTNER'
+      return { ok: false, message: `${bot.callsign}: LEVER ALREADY HELD BY ${run.robots[occupier].callsign}` }
     }
+    const releasedLever = releaseRobotLever(run, robotId) ?? undefined
+    run.heldLevers[stId] = robotId
+    bot.holdingLever = stId
     run.stations[stId] = true
-    run.leverTimers[stId] = SYNC_LEVER_WINDOW_SEC
+    bot.status = 'holding'
+
     const doorCheck = evaluateLevelCompletion(run)
     if (doorCheck.openedDoor) {
-      run.leverTimers.st_l3_lever_w = 0
-      run.leverTimers.st_l3_lever_e = 0
+      bot.lastMessage = 'SYNC LOCKED — HORIZON GATE OPEN'
+    } else if (!areL3LeversArmed(run)) {
+      bot.lastMessage = 'HOLDING LEVER — WAITING FOR BOTH RELIC SOCKETS'
+    } else {
+      bot.lastMessage = 'HOLDING LEVER — PARTNER MUST HOLD OPPOSITE LEVER'
     }
-    bot.lastMessage = doorCheck.openedDoor ? 'SYNC LOCKED — HORIZON GATE OPEN' : 'PULLED SYNC LEVER (2.2s WINDOW)'
     recomputeScore(run)
     return {
       ok: true,
+      heldLever: stId,
+      releasedLever,
       message: doorCheck.openedDoor
-        ? 'BOTH SYNC LEVERS LATCHED — HORIZON GATE OPEN'
-        : `${bot.callsign}: LEVER PULLED — PARTNER MUST PULL OPPOSITE LEVER WITHIN 2.2s`,
+        ? 'BOTH SYNC LEVERS HELD — HORIZON GATE OPEN'
+        : !areL3LeversArmed(run)
+          ? `${bot.callsign}: HOLDING LEVER — ENERGIZE BOTH RED & BLUE SOCKETS`
+          : `${bot.callsign}: HOLDING LEVER — HAVE PARTNER HOLD OPPOSITE LEVER`,
       openedDoor: doorCheck.openedDoor,
       solvedLevel: doorCheck.solvedLevel,
     }
@@ -496,8 +560,8 @@ function evaluateLevelCompletion(run: RunState): { openedDoor?: DoorId; solvedLe
   if (
     run.doors.door_level_3 === 'locked' &&
     areL3LeversArmed(run) &&
-    run.stations.st_l3_lever_w &&
-    run.stations.st_l3_lever_e
+    run.heldLevers.st_l3_lever_w !== null &&
+    run.heldLevers.st_l3_lever_e !== null
   ) {
     run.doors.door_level_3 = 'open'
     return { openedDoor: 'door_level_3', solvedLevel: 3 }
@@ -540,25 +604,11 @@ export function checkLevelTransition(
   return { transitioned: false }
 }
 
-/** Advance elapsed clock, distance walked, and Puzzle 03 synchronized lever spring-return timers. */
-export function tickRun(run: RunState, dt: number, movedMeters: number): { expiredLevers: ('st_l3_lever_w' | 'st_l3_lever_e')[] } {
-  const expiredLevers: ('st_l3_lever_w' | 'st_l3_lever_e')[] = []
-  if (run.phase !== 'playing') return { expiredLevers }
+/** Advance elapsed clock and distance walked. */
+export function tickRun(run: RunState, dt: number, movedMeters: number): void {
+  if (run.phase !== 'playing') return
   run.elapsed += dt
   run.distanceWalked += movedMeters
-
-  if (run.doors.door_level_3 === 'locked') {
-    for (const id of ['st_l3_lever_w', 'st_l3_lever_e'] as const) {
-      if (run.stations[id] && run.leverTimers[id] > 0) {
-        run.leverTimers[id] = Math.max(0, run.leverTimers[id] - dt)
-        if (run.leverTimers[id] <= 0) {
-          run.stations[id] = false
-          expiredLevers.push(id)
-        }
-      }
-    }
-  }
-  return { expiredLevers }
 }
 
 export function currentObjective(run: RunState): string {
@@ -569,7 +619,7 @@ export function currentObjective(run: RunState): string {
     if (bot.steps.length === 0) {
       return `TEACHING ${bot.callsign}: WINK PADS, CORES, SOCKETS OR LEVERS`
     }
-    return `TEACHING ${bot.callsign} (${bot.steps.length}/${MAX_ROBOT_STEPS}): SHOW MORE OR PRESS [R] / WINK ROBOT TO RUN`
+    return `TEACHING ${bot.callsign} (${bot.steps.length}/${MAX_ROBOT_STEPS}): SHOW MORE OR WINK ${bot.callsign} / [R] TO RUN`
   }
 
   if (run.level === 1) {
@@ -589,9 +639,9 @@ export function currentObjective(run: RunState): string {
   if (run.level === 3) {
     if (run.doors.door_level_3 === 'open') return 'HORIZON GATE OPEN — STEP OUT INTO THE VHOLUME LANDSCAPE'
     if (areL3LeversArmed(run)) {
-      return 'SOCKETS ENERGIZED — DISPATCH BOTH UNITS TO PULL RED & BLUE LEVERS TOGETHER'
+      return 'SOCKETS ENERGIZED — HAVE UNIT-01 & UNIT-02 HOLD BOTH RED & BLUE LEVERS TOGETHER'
     }
-    return 'SORT RED & BLUE RELICS TO MATCHING SOCKETS, THEN PULL BOTH LEVERS SIMULTANEOUSLY'
+    return 'SORT RED & BLUE RELICS TO MATCHING SOCKETS, THEN HOLD BOTH LEVERS SIMULTANEOUSLY'
   }
   return 'EXPLORE THE VHOLUME LANDSCAPE — APPROACH & WINK THE HORIZON MONOLITH WHEN READY'
 }

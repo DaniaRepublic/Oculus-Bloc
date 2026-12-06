@@ -122,7 +122,7 @@ async function boot(): Promise<void> {
       if (game?.mode === 'playing') ui.banner('HEAD UNLOCKED — CLICK ANY HEAD TO LOCK')
     },
     executeRobots: () => game?.executeLevelRobots(),
-    clearRobot: () => game?.clearActiveRobot(),
+    clearRobot: () => game?.resetCurrentLevel(),
     settings: patch => {
       const qualityChanged = patch.quality !== undefined && patch.quality !== save.data.quality
       save.update(patch)
