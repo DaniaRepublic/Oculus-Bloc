@@ -26,7 +26,7 @@ describe('save', () => {
         rightWinkThreshold: 0.01,
         leftWinkThreshold: 0.99,
         winkHoldSeconds: 2.5,
-        winkDefaultRev: 3,
+        winkDefaultRev: 4,
         playerName: '  a very long observer callsign ',
       }),
     )
@@ -45,12 +45,22 @@ describe('save', () => {
     expect(s.winkHoldSeconds).toBe(0.8)
     expect(s.playerName).toBe('a very long obse')
 
-    // Legacy rev-1 saves migrate cleanly to 0.40 per-eye + 0.30s hold defaults
+    // Legacy rev-1 saves migrate cleanly to updated ocular defaults (40°/s, R 0.30, L 0.40, 0.30s hold)
     const migrated = parseSave(JSON.stringify({ version: 1, winkThreshold: 0.2 }))
-    expect(migrated.rightWinkThreshold).toBe(0.4)
+    expect(migrated.headTurnSpeedDeg).toBe(40)
+    expect(migrated.rightWinkThreshold).toBe(0.3)
     expect(migrated.leftWinkThreshold).toBe(0.4)
     expect(migrated.winkHoldSeconds).toBe(0.3)
-    expect(migrated.winkDefaultRev).toBe(3)
+    expect(migrated.winkDefaultRev).toBe(4)
+
+    // Rev-3 saves adopt updated turn speed & right-wink defaults while preserving custom left-wink
+    const migratedRev3 = parseSave(
+      JSON.stringify({ version: 1, winkDefaultRev: 3, headTurnSpeedDeg: 45, rightWinkThreshold: 0.4, leftWinkThreshold: 0.35 }),
+    )
+    expect(migratedRev3.headTurnSpeedDeg).toBe(40)
+    expect(migratedRev3.rightWinkThreshold).toBe(0.3)
+    expect(migratedRev3.leftWinkThreshold).toBe(0.35)
+    expect(migratedRev3.winkDefaultRev).toBe(4)
   })
 
   it('keeps a bounded, ordered leaderboard', () => {

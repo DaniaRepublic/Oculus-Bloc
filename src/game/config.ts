@@ -19,11 +19,11 @@ export const DEFAULT_CONFIG = {
     /** Head angle off straight ahead (degrees) required to begin turning left/right/up/down. */
     headTurnAngleDeg: 25,
     /** Constant camera rotation speed (degrees per second) while head is turned past the threshold. */
-    headTurnSpeedDeg: 45,
-    /** Mouth openness score above which walking immediately stops for free observation. */
-    mouthOpenThreshold: 0.2,
+    headTurnSpeedDeg: 40,
+    /** Mouth openness score above which the character walks forward (closed = stand still). */
+    mouthOpenThreshold: 0.26,
     /** Right-eye closure score required to register an interact wink (lower = more sensitive). */
-    rightWinkThreshold: 0.4,
+    rightWinkThreshold: 0.3,
     /** Left-eye closure score required to register a step-reset wink (lower = more sensitive). */
     leftWinkThreshold: 0.4,
     /** Sustained hold time (seconds) required to register an intentional wink (filters involuntary blinks). */

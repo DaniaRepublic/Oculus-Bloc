@@ -41,7 +41,7 @@ export type RawFaceSample = {
 export type EyeSignalParams = {
   mouthOpenThreshold: number
   mouthCloseThreshold: number
-  /** Right-eye closure threshold (default 0.40). */
+  /** Right-eye closure threshold (default 0.30). */
   rightWinkThreshold: number
   /** Left-eye closure threshold (default 0.40). */
   leftWinkThreshold: number
