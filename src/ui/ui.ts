@@ -208,7 +208,7 @@ export class Ui {
     const ring = this.root.querySelector<SVGCircleElement>('.reticle-arc')
     if (ring) {
       const dashTotal = 113.1
-      const prog = snap.target ? (snap.target.kind === 'pylon' ? snap.target.lockProgress : 1) : 0
+      const prog = snap.target ? 1 : 0
       ring.style.strokeDashoffset = String(dashTotal * (1 - prog))
     }
 
@@ -242,6 +242,9 @@ export class Ui {
 
   private renderRobotDeck(run: RunState): void {
     const ids = LEVELS[run.level].robots
+    const deck = this.q<HTMLElement>('.robot-deck')
+    deck.classList.toggle('is-hidden', ids.length === 0)
+    if (ids.length === 0) return
     const digest = ids
       .map(id => {
         const b = run.robots[id]
@@ -564,7 +567,7 @@ export class Ui {
   <div class="title-vignette"></div>
   <div class="title-best is-hidden"></div>
   <div class="title-block">
-    <div class="title-index">MINISTRY OF AUTOMATA // LEVELS 01–04</div>
+    <div class="title-index">MINISTRY OF AUTOMATA // PUZZLES 01–03 &amp; HORIZON</div>
     <h1 class="logo-text" data-i18n="game.title"></h1>
     <p class="tagline" data-i18n="game.tagline"></p>
     <div class="title-controls-strip">
@@ -586,11 +589,11 @@ export class Ui {
 <section class="screen screen-hud" data-screen="hud">
   <div class="hud-top-left">
     <div class="hud-sector">
-      <span class="sector-code" data-slot="sectorCode">LEVEL 01</span>
-      <strong class="sector-name" data-slot="sectorName">OFFICINE INTAKE</strong>
+      <span class="sector-code" data-slot="sectorCode">PUZZLE 01</span>
+      <strong class="sector-name" data-slot="sectorName">INTAKE BRIDGE</strong>
     </div>
     <div class="hud-objective" data-slot="objective"></div>
-    <div class="hud-seals"><span data-i18n="hud.puzzles"></span><b data-slot="seals">0 / 4</b></div>
+    <div class="hud-seals"><span data-i18n="hud.puzzles"></span><b data-slot="seals">0 / 3</b></div>
   </div>
 
   <div class="hud-top-center">

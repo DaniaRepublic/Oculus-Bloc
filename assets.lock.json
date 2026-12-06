@@ -38,6 +38,13 @@
       "assetType": "audio",
       "groupId": "environment-ambience"
     },
+    "assets/audio/ambient_skybridge_music.mp3": {
+      "path": "/manus-storage/public/game/sha256/f74d7e76284fa4361ed1f7f9c3b87f2c5479e1b7f41dc154f84eb9e8941c026e.mp3",
+      "sha256": "sha256:f74d7e76284fa4361ed1f7f9c3b87f2c5479e1b7f41dc154f84eb9e8941c026e",
+      "size": 1472932,
+      "assetType": "audio",
+      "groupId": "environment-ambience"
+    },
     "assets/audio/blast_door_open.mp3": {
       "path": "/manus-storage/public/game/sha256/030e35aefeedadc3432b0171d881fad39658279dbec6714ae78e9dc3a86934c3.mp3",
       "sha256": "sha256:030e35aefeedadc3432b0171d881fad39658279dbec6714ae78e9dc3a86934c3",

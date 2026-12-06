@@ -385,7 +385,8 @@ kbd.b { border-color: var(--vermilion); color: var(--vermilion); }
   flex-direction: column;
   gap: 4px;
 }
-.robot-card[data-status='teaching'] { border-color: var(--amber); background: rgba(219, 160, 75, 0.12); }
+.robot-card[data-status='teaching'] { border-color: var(--amber); background: rgba(59, 156, 255, 0.14); }
+.robot-card[data-status='holding'] { border-color: #53c4ff; background: rgba(83, 196, 255, 0.14); }
 .robot-card[data-status='running'] { border-color: var(--sage); }
 .robot-card[data-status='error'] { border-color: var(--vermilion); }
 .robot-card-top {
@@ -398,6 +399,7 @@ kbd.b { border-color: var(--vermilion); color: var(--vermilion); }
 .robot-card-top strong { color: var(--chalk); letter-spacing: 0.12em; }
 .robot-badge { font-size: 9px; padding: 1px 5px; border: 1px solid var(--slab-3); color: var(--stone); }
 .robot-card[data-status='teaching'] .robot-badge { border-color: var(--amber); color: var(--amber); }
+.robot-card[data-status='holding'] .robot-badge { border-color: #53c4ff; color: #53c4ff; }
 .robot-card[data-status='running'] .robot-badge { border-color: var(--sage); color: var(--sage); }
 .robot-card[data-status='error'] .robot-badge { border-color: var(--vermilion); color: var(--vermilion); }
 .robot-steps {

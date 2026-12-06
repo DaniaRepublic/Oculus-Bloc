@@ -1,47 +1,51 @@
 import { describe, expect, it } from 'vitest'
 import {
   activateObelisk,
-  activatePylon,
   applyRobotStepEffect,
+  areL3LeversArmed,
   checkLevelTransition,
   clearRobotProgram,
   createRun,
   currentObjective,
   exteriorBlendForZ,
   formatClock,
+  isBarrierOpen,
+  isObjectAccessible,
   isObeliskUnlocked,
   recordRobotStep,
+  releaseRobotPad,
   startTeachingRobot,
+  SYNC_LEVER_WINDOW_SEC,
   tickRun,
 } from '../src/game/rules'
 
-describe('Oculus Bloc — Teach a Virtual Robot rules', () => {
-  it('teaches UNIT-01 in Level 01, rejects wrong object, unlocks Door 01, and seals Door 01 behind the player', () => {
+describe('Oculus Bloc — 3-Puzzle Escalating Automation Rules', () => {
+  it('Puzzle 01 (1 robot): rejects decoy Red Weight, unlocks Door 01 with Blue Core + Lever, and seals Door 01 behind player', () => {
     const run = createRun()
     expect(run.level).toBe(1)
+    expect(run.totalLevels).toBe(3)
     expect(startTeachingRobot(run, 'l1_bot_a', true)).toBe(true)
     expect(run.activeTeachingRobot).toBe('l1_bot_a')
     expect(run.winksUsed).toBe(1)
 
-    // Wrong object test: Crimson Weight placed into Amber Socket must fail & reject!
-    expect(recordRobotStep(run, 'l1_bot_a', { action: 'pickup', targetId: 'obj_l1_crimson', label: 'TAKE CRIMSON WEIGHT' }).added).toBe(true)
-    expect(recordRobotStep(run, 'l1_bot_a', { action: 'place', targetId: 'sock_l1_amber', label: 'PLACE AMBER SOCKET' }).added).toBe(true)
+    // Wrong color test: Red Weight into Blue Socket fails & rejects
+    expect(recordRobotStep(run, 'l1_bot_a', { action: 'pickup', targetId: 'obj_l1_red', label: 'TAKE RED WEIGHT' }).added).toBe(true)
+    expect(recordRobotStep(run, 'l1_bot_a', { action: 'place', targetId: 'sock_l1_blue', label: 'PLACE BLUE SOCKET' }).added).toBe(true)
     expect(applyRobotStepEffect(run, 'l1_bot_a', run.robots.l1_bot_a.steps[0]).ok).toBe(true)
     const wrong = applyRobotStepEffect(run, 'l1_bot_a', run.robots.l1_bot_a.steps[1])
     expect(wrong.ok).toBe(false)
-    expect(wrong.rejectedObject).toBe('obj_l1_crimson')
-    expect(run.sockets.sock_l1_amber).toBeNull()
-    expect(run.doors.door_level_1).toBe('locked')
+    expect(wrong.rejectedObject).toBe('obj_l1_red')
+    expect(run.sockets.sock_l1_blue).toBeNull()
 
-    // Lever pulled before Amber Core is in socket must fail!
+    // Lever pulled before Blue Core is seated fails
     const earlyLever = applyRobotStepEffect(run, 'l1_bot_a', { action: 'operate', targetId: 'st_l1_lever', label: 'PULL GATE LEVER' })
     expect(earlyLever.ok).toBe(false)
 
-    // Teach correct 3-step sequence
+    // Correct 3-step sequence
     clearRobotProgram(run, 'l1_bot_a')
     startTeachingRobot(run, 'l1_bot_a')
-    recordRobotStep(run, 'l1_bot_a', { action: 'pickup', targetId: 'obj_l1_amber', label: 'TAKE AMBER CORE' })
-    recordRobotStep(run, 'l1_bot_a', { action: 'place', targetId: 'sock_l1_amber', label: 'PLACE AMBER SOCKET' })
+    recordRobotStep(run, 'l1_bot_a', { action: 'pickup', targetId: 'obj_l1_blue', label: 'TAKE BLUE CORE' })
+    recordRobotStep(run, 'l1_bot_a', { action: 'place', targetId: 'sock_l1_blue', label: 'PLACE BLUE SOCKET' })
     recordRobotStep(run, 'l1_bot_a', { action: 'operate', targetId: 'st_l1_lever', label: 'PULL GATE LEVER' })
 
     const s0 = applyRobotStepEffect(run, 'l1_bot_a', run.robots.l1_bot_a.steps[0])
@@ -52,101 +56,119 @@ describe('Oculus Bloc — Teach a Virtual Robot rules', () => {
     expect(run.doors.door_level_1).toBe('open')
     expect(run.levelsSolved).toBe(1)
 
-    // Crossing threshold into Level 02 seals Door 01 behind the player!
+    // Crossing threshold seals Door 01 behind the player & enters Puzzle 02
     expect(checkLevelTransition(run, -28).transitioned).toBe(false)
     const tr = checkLevelTransition(run, -31.0)
     expect(tr.transitioned).toBe(true)
     expect(tr.closedDoor).toBe('door_level_1')
     expect(tr.newLevel).toBe(2)
     expect(run.doors.door_level_1).toBe('sealed_behind')
-    expect(run.level).toBe(2)
   })
 
-  it('coordinates 2 robots in Level 02, unlocks Door 02, and seals Door 02 on entering Level 03', () => {
+  it('Puzzle 02 (2 robots — state holding): impossible solo, solved when one robot holds opposite pad while partner extracts core', () => {
     const run = createRun()
     run.level = 2
 
-    startTeachingRobot(run, 'l2_bot_a')
-    recordRobotStep(run, 'l2_bot_a', { action: 'pickup', targetId: 'obj_l2_amber', label: 'TAKE AMBER CORE' })
-    recordRobotStep(run, 'l2_bot_a', { action: 'place', targetId: 'sock_l2_east', label: 'PLACE EAST AMBER SOCKET' })
+    // Solo attempt without holding pad must fail (barrier sealed!)
+    expect(isBarrierOpen(run, 'bar_l2_red')).toBe(false)
+    expect(isObjectAccessible(run, 'obj_l2_blue')).toBe(false)
+    const blocked = applyRobotStepEffect(run, 'l2_bot_a', { action: 'pickup', targetId: 'obj_l2_blue', label: 'TAKE BLUE CORE' })
+    expect(blocked.ok).toBe(false)
 
-    startTeachingRobot(run, 'l2_bot_b')
-    recordRobotStep(run, 'l2_bot_b', { action: 'pickup', targetId: 'obj_l2_crimson', label: 'TAKE CRIMSON WEIGHT' })
-    recordRobotStep(run, 'l2_bot_b', { action: 'place', targetId: 'sock_l2_west', label: 'PLACE WEST CRIMSON SOCKET' })
-    recordRobotStep(run, 'l2_bot_b', { action: 'operate', targetId: 'st_l2_sync', label: 'PULL SYNC LEVER' })
+    // Solo attempt: if UNIT-01 touches pad_l2_red and then leaves pad to grab obj_l2_blue, releasing pad re-seals barrier!
+    const soloHold = applyRobotStepEffect(run, 'l2_bot_a', { action: 'hold', targetId: 'pad_l2_red', label: 'HOLD EAST RED PAD' })
+    expect(soloHold.ok).toBe(true)
+    expect(isBarrierOpen(run, 'bar_l2_red')).toBe(true)
+    expect(releaseRobotPad(run, 'l2_bot_a')).toBe('pad_l2_red')
+    expect(isBarrierOpen(run, 'bar_l2_red')).toBe(false)
+    expect(applyRobotStepEffect(run, 'l2_bot_a', { action: 'pickup', targetId: 'obj_l2_blue', label: 'TAKE BLUE CORE' }).ok).toBe(false)
 
-    for (const step of run.robots.l2_bot_a.steps) {
-      expect(applyRobotStepEffect(run, 'l2_bot_a', step).ok).toBe(true)
-    }
-    let opened: string | undefined
-    for (const step of run.robots.l2_bot_b.steps) {
-      const res = applyRobotStepEffect(run, 'l2_bot_b', step)
-      expect(res.ok).toBe(true)
-      if (res.openedDoor) opened = res.openedDoor
-    }
-    expect(opened).toBe('door_level_2')
+    // Cooperative 2-robot solution:
+    // Phase 1: UNIT-02 holds EAST RED PAD -> UNIT-01 takes BLUE CORE -> EAST BLUE SOCKET
+    expect(applyRobotStepEffect(run, 'l2_bot_b', { action: 'hold', targetId: 'pad_l2_red', label: 'HOLD EAST RED PAD' }).ok).toBe(true)
+    expect(run.robots.l2_bot_b.status).toBe('holding')
+    expect(isBarrierOpen(run, 'bar_l2_red')).toBe(true)
+    expect(applyRobotStepEffect(run, 'l2_bot_a', { action: 'pickup', targetId: 'obj_l2_blue', label: 'TAKE BLUE CORE' }).ok).toBe(true)
+    const p1 = applyRobotStepEffect(run, 'l2_bot_a', { action: 'place', targetId: 'sock_l2_blue', label: 'PLACE EAST BLUE SOCKET' })
+    expect(p1.ok).toBe(true)
+    expect(p1.openedDoor).toBeUndefined()
+
+    // Phase 2: UNIT-01 holds WEST BLUE PAD -> UNIT-02 leaves Red Pad, takes RED CORE -> WEST RED SOCKET -> Door 02 opens!
+    expect(applyRobotStepEffect(run, 'l2_bot_a', { action: 'hold', targetId: 'pad_l2_blue', label: 'HOLD WEST BLUE PAD' }).ok).toBe(true)
+    releaseRobotPad(run, 'l2_bot_b')
+    expect(isBarrierOpen(run, 'bar_l2_blue')).toBe(true)
+    expect(applyRobotStepEffect(run, 'l2_bot_b', { action: 'pickup', targetId: 'obj_l2_red', label: 'TAKE RED CORE' }).ok).toBe(true)
+    const p2 = applyRobotStepEffect(run, 'l2_bot_b', { action: 'place', targetId: 'sock_l2_red', label: 'PLACE WEST RED SOCKET' })
+    expect(p2.ok).toBe(true)
+    expect(p2.openedDoor).toBe('door_level_2')
     expect(run.doors.door_level_2).toBe('open')
 
-    const tr = checkLevelTransition(run, -72.5)
+    const tr = checkLevelTransition(run, -67.2)
     expect(tr.transitioned).toBe(true)
     expect(tr.closedDoor).toBe('door_level_2')
-    expect(run.doors.door_level_2).toBe('sealed_behind')
-    expect(run.level).toBe(3)
+    expect(tr.newLevel).toBe(3)
   })
 
-  it('enforces ALPHA -> BETA -> GAMMA relay order in Level 03 and seals exterior gate on Level 04 entry', () => {
+  it('Puzzle 03 (2 robots — parallel sync): levers expire after 2.2s if pulled solo, open Horizon Gate when pulled together', () => {
     const run = createRun()
     run.level = 3
 
-    expect(activatePylon(run, 'pylon_1', true)).toBe(true)
-    expect(activatePylon(run, 'pylon_1', true)).toBe(false)
+    // Levers cannot be pulled before both relics are placed in matching sockets
+    expect(areL3LeversArmed(run)).toBe(false)
+    expect(applyRobotStepEffect(run, 'l3_bot_a', { action: 'operate', targetId: 'st_l3_lever_w', label: 'PULL WEST LEVER' }).ok).toBe(false)
 
-    // Out-of-order Beta first must reject!
-    const bad = applyRobotStepEffect(run, 'l3_bot_b', { action: 'operate', targetId: 'st_l3_beta', label: 'PRESS BETA' })
-    expect(bad.ok).toBe(false)
+    // Place both relics in matching sockets
+    expect(applyRobotStepEffect(run, 'l3_bot_a', { action: 'pickup', targetId: 'obj_l3_red', label: 'TAKE RED RELIC' }).ok).toBe(true)
+    expect(applyRobotStepEffect(run, 'l3_bot_a', { action: 'place', targetId: 'sock_l3_red', label: 'PLACE WEST RED SOCKET' }).ok).toBe(true)
+    expect(applyRobotStepEffect(run, 'l3_bot_b', { action: 'pickup', targetId: 'obj_l3_blue', label: 'TAKE BLUE RELIC' }).ok).toBe(true)
+    expect(applyRobotStepEffect(run, 'l3_bot_b', { action: 'place', targetId: 'sock_l3_blue', label: 'PLACE EAST BLUE SOCKET' }).ok).toBe(true)
+    expect(areL3LeversArmed(run)).toBe(true)
 
-    // UNIT-01 places Prism
-    expect(applyRobotStepEffect(run, 'l3_bot_a', { action: 'pickup', targetId: 'obj_l3_prism', label: 'TAKE PRISM' }).ok).toBe(true)
-    expect(applyRobotStepEffect(run, 'l3_bot_a', { action: 'place', targetId: 'sock_l3_focus', label: 'PLACE FOCUS' }).ok).toBe(true)
+    // Solo attempt: pull West Lever, then wait 2.5s (less than solo crossing time of 3.2s) -> lever snaps back!
+    const pullW1 = applyRobotStepEffect(run, 'l3_bot_a', { action: 'operate', targetId: 'st_l3_lever_w', label: 'PULL WEST LEVER' })
+    expect(pullW1.ok).toBe(true)
+    expect(run.stations.st_l3_lever_w).toBe(true)
+    const tickRes = tickRun(run, SYNC_LEVER_WINDOW_SEC + 0.3, 15.6)
+    expect(tickRes.expiredLevers).toContain('st_l3_lever_w')
+    expect(run.stations.st_l3_lever_w).toBe(false)
+    expect(run.doors.door_level_3).toBe('locked')
 
-    // UNIT-02 executes ALPHA -> BETA -> GAMMA
-    expect(applyRobotStepEffect(run, 'l3_bot_b', { action: 'operate', targetId: 'st_l3_alpha', label: 'PRESS ALPHA' }).ok).toBe(true)
-    expect(applyRobotStepEffect(run, 'l3_bot_b', { action: 'operate', targetId: 'st_l3_beta', label: 'PRESS BETA' }).ok).toBe(true)
-    const fin = applyRobotStepEffect(run, 'l3_bot_b', { action: 'operate', targetId: 'st_l3_gamma', label: 'PRESS GAMMA' })
-    expect(fin.ok).toBe(true)
-    expect(fin.openedDoor).toBe('door_level_3')
+    // Simultaneous 2-robot pull within 2.2s opens monumental Horizon Gate 03!
+    expect(applyRobotStepEffect(run, 'l3_bot_a', { action: 'operate', targetId: 'st_l3_lever_w', label: 'PULL WEST LEVER' }).ok).toBe(true)
+    tickRun(run, 0.8, 0)
+    const pullE = applyRobotStepEffect(run, 'l3_bot_b', { action: 'operate', targetId: 'st_l3_lever_e', label: 'PULL EAST LEVER' })
+    expect(pullE.ok).toBe(true)
+    expect(pullE.openedDoor).toBe('door_level_3')
+    expect(run.doors.door_level_3).toBe('open')
 
-    const tr = checkLevelTransition(run, -114)
+    // Step through Horizon Gate -> seals behind player into Stage 04 Barren Sanctuary
+    const tr = checkLevelTransition(run, -108.0)
     expect(tr.transitioned).toBe(true)
     expect(tr.closedDoor).toBe('door_level_3')
-    expect(run.doors.door_level_3).toBe('sealed_behind')
-    expect(run.level).toBe(4)
+    expect(tr.newLevel).toBe(4)
   })
 
-  it('unlocks and awakens the Ministry Obelisk in Level 04 after both Barren Beacons are placed', () => {
+  it('Stage 04 Horizon Sanctuary: open landscape with unlocked Horizon Monolith (no extra puzzle)', () => {
     const run = createRun()
+    run.doors.door_level_1 = 'sealed_behind'
+    run.doors.door_level_2 = 'sealed_behind'
+    run.doors.door_level_3 = 'sealed_behind'
     run.level = 4
-    expect(isObeliskUnlocked(run)).toBe(false)
-    expect(activateObelisk(run, true).reason).toBe('locked')
-
-    expect(applyRobotStepEffect(run, 'l4_bot_a', { action: 'pickup', targetId: 'obj_l4_relic_w', label: 'TAKE WEST RELIC' }).ok).toBe(true)
-    expect(applyRobotStepEffect(run, 'l4_bot_a', { action: 'place', targetId: 'sock_l4_beacon_w', label: 'PLACE WEST BEACON' }).ok).toBe(true)
-    expect(applyRobotStepEffect(run, 'l4_bot_b', { action: 'pickup', targetId: 'obj_l4_relic_e', label: 'TAKE EAST RELIC' }).ok).toBe(true)
-    expect(applyRobotStepEffect(run, 'l4_bot_b', { action: 'place', targetId: 'sock_l4_beacon_e', label: 'PLACE EAST BEACON' }).ok).toBe(true)
 
     expect(isObeliskUnlocked(run)).toBe(true)
-    tickRun(run, 42, 110)
+    tickRun(run, 38, 120)
     const win = activateObelisk(run, true)
     expect(win.ok).toBe(true)
     expect(run.phase).toBe('won')
+    expect(run.levelsSolved).toBe(3)
     expect(run.score).toBeGreaterThan(0)
     expect(currentObjective(run)).toContain('COMPLETE')
   })
 
   it('computes exterior atmospheric blend and formats clock cleanly', () => {
     expect(exteriorBlendForZ(-90)).toBe(0)
-    expect(exteriorBlendForZ(-114)).toBeCloseTo(0.5)
-    expect(exteriorBlendForZ(-140)).toBe(1)
+    expect(exteriorBlendForZ(-109)).toBeCloseTo(0.5)
+    expect(exteriorBlendForZ(-130)).toBe(1)
     expect(formatClock(0)).toBe('0:00')
     expect(formatClock(125.9)).toBe('2:05')
   })

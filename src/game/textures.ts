@@ -30,7 +30,7 @@ function finalizeTexture(canvas: HTMLCanvasElement, repeatX = 1, repeatY = 1): T
 }
 
 /** Weathered VHOLUME cast-in-place olive-ash concrete formwork slabs with tie-rod dimples and damp grime. */
-export function createConcreteWallTexture(seed = 101, baseHex = '#676b5f'): THREE.CanvasTexture {
+export function createConcreteWallTexture(seed = 101, baseHex = '#83887f'): THREE.CanvasTexture {
   const size = 512
   const [canvas, ctx] = makeCanvas(size, size)
   const rand = mulberry32(seed)
@@ -43,8 +43,8 @@ export function createConcreteWallTexture(seed = 101, baseHex = '#676b5f'): THRE
     const x = rand() * size
     const y = rand() * size
     const r = 6 + rand() * 34
-    const shade = Math.floor(82 + rand() * 44)
-    ctx.fillStyle = `rgba(${shade}, ${shade + 2}, ${shade - 5}, ${0.06 + rand() * 0.08})`
+    const shade = Math.floor(112 + rand() * 44)
+    ctx.fillStyle = `rgba(${shade}, ${shade + 2}, ${shade - 4}, ${0.06 + rand() * 0.08})`
     ctx.fillRect(x, y, r, r * (0.4 + rand() * 0.8))
   }
 
@@ -116,7 +116,7 @@ export function createConcreteFloorTexture(seed = 202): THREE.CanvasTexture {
   const [canvas, ctx] = makeCanvas(size, size)
   const rand = mulberry32(seed)
 
-  ctx.fillStyle = '#52564c'
+  ctx.fillStyle = '#71766e'
   ctx.fillRect(0, 0, size, size)
 
   const tiles = 4
@@ -124,7 +124,7 @@ export function createConcreteFloorTexture(seed = 202): THREE.CanvasTexture {
   for (let r = 0; r < tiles; r++) {
     for (let c = 0; c < tiles; c++) {
       const delta = Math.floor((rand() - 0.5) * 14)
-      ctx.fillStyle = `rgb(${80 + delta}, ${84 + delta}, ${75 + delta})`
+      ctx.fillStyle = `rgb(${112 + delta}, ${117 + delta}, ${110 + delta})`
       ctx.fillRect(c * step + 2, r * step + 2, step - 4, step - 4)
     }
   }
@@ -151,14 +151,14 @@ export function createConcreteFloorTexture(seed = 202): THREE.CanvasTexture {
   return finalizeTexture(canvas)
 }
 
-/** Monolithic VHOLUME megastructure wall grid: deep dark punched square window bays & sparse sodium-amber slits. */
+/** Monolithic VHOLUME megastructure wall grid: deep punched architectural bays & pale misty overcast slits. */
 export function createWindowFacadeTexture(seed = 303): { map: THREE.CanvasTexture; emissiveMap: THREE.CanvasTexture } {
   const size = 512
   const [canvas, ctx] = makeCanvas(size, size)
   const [emCanvas, emCtx] = makeCanvas(size, size)
   const rand = mulberry32(seed)
 
-  ctx.fillStyle = '#62665b'
+  ctx.fillStyle = '#7e847e'
   ctx.fillRect(0, 0, size, size)
   emCtx.fillStyle = '#000000'
   emCtx.fillRect(0, 0, size, size)
@@ -185,18 +185,18 @@ export function createWindowFacadeTexture(seed = 303): { map: THREE.CanvasTextur
       const wh = cellH - 44
 
       // Deep concrete recess bevel
-      ctx.fillStyle = '#383b34'
+      ctx.fillStyle = '#555b56'
       ctx.fillRect(wx - 6, wy - 6, ww + 12, wh + 12)
-      ctx.fillStyle = '#181a17'
+      ctx.fillStyle = '#2d3230'
       ctx.fillRect(wx, wy, ww, wh)
 
-      // Occasional dimly lit warm sodium-amber interior office slit
+      // Occasional pale architectural daylight interior slit (neutral cool-cream, never competing with red/blue cues)
       const roll = rand()
-      if (roll < 0.24) {
-        const slitColor = roll < 0.08 ? '#d6893b' : '#9c672f'
+      if (roll < 0.2) {
+        const slitColor = roll < 0.07 ? '#c9d4d8' : '#9aa6ab'
         ctx.fillStyle = slitColor
         ctx.fillRect(wx + 6, wy + wh * 0.55, ww - 12, wh * 0.36)
-        emCtx.fillStyle = roll < 0.08 ? '#d98f3e' : '#734a20'
+        emCtx.fillStyle = roll < 0.07 ? '#b7c8cf' : '#748287'
         emCtx.fillRect(wx + 6, wy + wh * 0.55, ww - 12, wh * 0.36)
       }
 
@@ -221,7 +221,7 @@ export function createBarrenAshTexture(seed = 404): THREE.CanvasTexture {
   const [canvas, ctx] = makeCanvas(size, size)
   const rand = mulberry32(seed)
 
-  ctx.fillStyle = '#5e6058'
+  ctx.fillStyle = '#868981'
   ctx.fillRect(0, 0, size, size)
 
   // Wind-swept ash drifts
@@ -230,8 +230,8 @@ export function createBarrenAshTexture(seed = 404): THREE.CanvasTexture {
     const y = rand() * size
     const w = 40 + rand() * 140
     const h = 8 + rand() * 24
-    const v = Math.floor(78 + rand() * 36)
-    ctx.fillStyle = `rgba(${v}, ${v + 1}, ${v - 4}, 0.12)`
+    const v = Math.floor(118 + rand() * 38)
+    ctx.fillStyle = `rgba(${v}, ${v + 1}, ${v - 4}, 0.14)`
     ctx.fillRect(x, y, w, h)
   }
 
@@ -263,16 +263,16 @@ export function createBarrenAshTexture(seed = 404): THREE.CanvasTexture {
   return finalizeTexture(canvas)
 }
 
-/** Heavy brutalist steel & concrete hydraulic blast door panel with weathered red-orange municipal hazard strip. */
+/** Heavy brutalist steel & concrete hydraulic blast door panel with crisp slate-steel stencil & signal hazard strip. */
 export function createBlastDoorTexture(label: string): THREE.CanvasTexture {
   const [canvas, ctx] = makeCanvas(512, 512)
   const rand = mulberry32(label.length * 733 + 19)
 
-  ctx.fillStyle = '#383a35'
+  ctx.fillStyle = '#515654'
   ctx.fillRect(0, 0, 512, 512)
 
   // Steel plate ribs
-  ctx.fillStyle = '#2d2f2b'
+  ctx.fillStyle = '#424745'
   for (let y = 32; y < 440; y += 64) {
     ctx.fillRect(18, y, 476, 12)
   }
@@ -292,7 +292,7 @@ export function createBlastDoorTexture(label: string): THREE.CanvasTexture {
   ctx.strokeRect(9, 9, 494, 494)
 
   // VHOLUME signature municipal red-orange stripe along lower threshold
-  ctx.fillStyle = '#c84528'
+  ctx.fillStyle = '#d93232'
   ctx.fillRect(20, 444, 472, 34)
   ctx.fillStyle = '#232420'
   for (let x = 20; x < 492; x += 48) {
@@ -320,7 +320,7 @@ export function createBlastDoorTexture(label: string): THREE.CanvasTexture {
 }
 
 /** Stark VHOLUME-style red-orange & dark-charcoal municipal concrete wall signboard. */
-export function createMunicipalSignTexture(code: string, title: string, accent = '#e04a2b'): THREE.CanvasTexture {
+export function createMunicipalSignTexture(code: string, title: string, accent = '#3b9cff'): THREE.CanvasTexture {
   const [canvas, ctx] = makeCanvas(512, 192)
   ctx.fillStyle = '#1d1f1c'
   ctx.fillRect(0, 0, 512, 192)
@@ -338,7 +338,7 @@ export function createMunicipalSignTexture(code: string, title: string, accent =
   ctx.fillStyle = '#e5e7dc'
   ctx.font = 'bold 40px monospace'
   ctx.textAlign = 'left'
-  ctx.fillText(title, 150, 98)
+  ctx.fillText(title, 146, 98, 344)
 
   ctx.strokeStyle = accent
   ctx.lineWidth = 6

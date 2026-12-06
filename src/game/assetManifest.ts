@@ -1,7 +1,7 @@
 /**
  * Registered Manus Storage asset manifest for Oculus Bloc.
- * Every runtime model, Mirelo audio file, and branding image is referenced via its exact
- * registered `/manus-storage/public/game/sha256/...` address from `assets.lock.json`.
+ * Every runtime model, ambient music track, Mirelo SFX file, and branding image is referenced
+ * via its exact registered `/manus-storage/public/game/sha256/...` address from `assets.lock.json`.
  */
 export const SHARE_ASSETS = {
   favicon: '/manus-storage/public/game/sha256/9a1ed9718603c9173d261c7a3202113353f487219328e1dd81b3fc593656e9fc.png',
@@ -17,8 +17,7 @@ export const MODEL_ASSETS = {
 } as const
 
 export const AUDIO_ASSETS = {
-  ambientMaze: '/manus-storage/public/game/sha256/b3885e9dda3b58b5600620c8f580a4bb59fcb6346508b461566794d239b445d6.mp3',
-  ambientBarren: '/manus-storage/public/game/sha256/21e3217d248946f7ad6ad8c645736ca00f117d3c2063ade51afc2ed5fe779a11.mp3',
+  ambientMusic: '/manus-storage/public/game/sha256/f74d7e76284fa4361ed1f7f9c3b87f2c5479e1b7f41dc154f84eb9e8941c026e.mp3',
   footstepConcrete: '/manus-storage/public/game/sha256/ce5b5702029b8e4d33d635ebe88f30dd9df3ebd2887643b4971dddcd72204012.mp3',
   footstepGravel: '/manus-storage/public/game/sha256/36de0ea9384d86b88d65cf23194396990ef23b0c8f95010f0824a927a6853b3c.mp3',
   leverPull: '/manus-storage/public/game/sha256/7535ac99f4aa8d2c78b3c93e4789d9274cd2f1b976584c38db3a071daa0f8122.mp3',
@@ -33,12 +32,12 @@ export type ModelKey = keyof typeof MODEL_ASSETS
 
 /**
  * Staged loading partition:
- * - `initial`: required for Title + Level 01 Officine Intake (lever console, brutalist robot, turbine + interior audio).
- * - `deferred`: prefetched in background with bounded concurrency for Levels 03–04.
+ * - `initial`: required for Title + Puzzle 01 Intake Bridge (lever console, brutalist robot + ambient music & interior SFX).
+ * - `deferred`: prefetched in background with bounded concurrency for Puzzles 02–03 & VHOLUME Horizon Sanctuary.
  */
 export const STAGED_ASSETS = {
-  initialModels: ['leverConsole', 'brutalistRobot', 'industrialTurbine'] as const satisfies readonly ModelKey[],
-  deferredModels: ['ocularPylon', 'ministryMonolith'] as const satisfies readonly ModelKey[],
-  initialAudio: ['ambientMaze', 'footstepConcrete', 'leverPull', 'blastDoorOpen', 'winkTrigger', 'ocularLock'] as const satisfies readonly AudioCue[],
-  deferredAudio: ['ambientBarren', 'footstepGravel', 'puzzleComplete'] as const satisfies readonly AudioCue[],
+  initialModels: ['leverConsole', 'brutalistRobot'] as const satisfies readonly ModelKey[],
+  deferredModels: ['industrialTurbine', 'ocularPylon', 'ministryMonolith'] as const satisfies readonly ModelKey[],
+  initialAudio: ['ambientMusic', 'footstepConcrete', 'leverPull', 'blastDoorOpen', 'winkTrigger', 'ocularLock'] as const satisfies readonly AudioCue[],
+  deferredAudio: ['footstepGravel', 'puzzleComplete'] as const satisfies readonly AudioCue[],
 } as const

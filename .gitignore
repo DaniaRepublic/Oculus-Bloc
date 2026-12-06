@@ -20,3 +20,5 @@ shots/
 /assets/share/og.png
 # Assets restored from assets.lock.json
 /assets/models/brutalist_robot.glb
+# Assets restored from assets.lock.json
+/assets/audio/ambient_skybridge_music.mp3

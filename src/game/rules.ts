@@ -1,21 +1,23 @@
 /**
- * Pure exploration & "Teach a Virtual Robot" puzzle state machine for Oculus Bloc (unit tested).
+ * Pure exploration & "Teach Virtual Robots" puzzle state machine for Oculus Bloc (unit tested).
  *
- * Across 4 escalating levels, the player shows 1 or 2 brutalist automata what objects are,
- * where they belong, and what sequence of actions to perform:
- * - Level 01 (OFFICINE INTAKE): Teach 1 robot (`l1_bot_a`) to pick up `AMBER CORE`, place it in
- *   `AMBER SOCKET` (distinguishing it from the decoy `CRIMSON WEIGHT`), and pull `GATE RELEASE LEVER`.
- *   Door 01 opens -> walk into Level 02 -> Door 01 seals shut behind you!
- * - Level 02 (CONCRETE LABYRINTH): Teach 2 robots (`l2_bot_a`, `l2_bot_b`) to sort the misplaced
- *   `AMBER CORE` into `EAST AMBER SOCKET` and `CRIMSON WEIGHT` into `WEST CRIMSON SOCKET`, then pull
- *   `AIRLOCK SYNC LEVER`. Door 02 opens -> walk into Level 03 -> Door 02 seals shut behind you!
- * - Level 03 (OCULAR OBSERVATORY): Use eye-gaze to inspect overhead Ocular Pylons, teach `l3_bot_a`
- *   to install `OCULAR PRISM` into `CENTRAL PRISM SOCKET`, and teach `l3_bot_b` the ordered relay
- *   sequence `ALPHA -> BETA -> GAMMA`. Exterior Blast Gate 03 opens -> walk out onto the Barren Plateau ->
- *   Gate 03 slams shut behind you!
- * - Level 04 (BARREN MONOLITH PLATEAU): Teach 2 barren automata (`l4_bot_a`, `l4_bot_b`) to carry
- *   `WEST ASH RELIC` & `EAST ASH RELIC` onto the twin Barren Beacon Sockets, unlocking the towering
- *   Ministry Obelisk for the player's final right-eye wink!
+ * 3 focused puzzles exploring escalating automation concepts, followed by a VHOLUME barren landscape:
+ * - Puzzle 01 (INTAKE BRIDGE — 1 Robot: UNIT-01):
+ *   Teaches the core mechanic: pick up BLUE CORE (ignoring decoy RED WEIGHT), place it in BLUE SOCKET,
+ *   and pull GATE RELEASE LEVER to open Blast Door 01.
+ * - Puzzle 02 (CONTAINMENT SPAN — 2 Robots: State-Holding Automation):
+ *   Impossible with 1 robot. Two color-coded containment bays are controlled by opposite-side floor pads:
+ *   EAST RED PAD lowers the West Red Barrier (around BLUE CORE -> EAST BLUE SOCKET), and
+ *   WEST BLUE PAD lowers the East Blue Barrier (around RED CORE -> WEST RED SOCKET).
+ *   One unit must remain standing on a pad holding a barrier open while its partner retrieves & places the core.
+ * - Puzzle 03 (SYNCHRONIZED VIADUCT — 2 Robots: Parallel Timing Automation):
+ *   Impossible with 1 robot. Sort RED RELIC -> WEST RED SOCKET and BLUE RELIC -> EAST BLUE SOCKET
+ *   to arm twin Horizon Gate levers 15.6m apart. Pulling either lever starts a 2.2s spring-return timer
+ *   (shorter than one robot's 3.2s crossing time), so both units must run in parallel and pull
+ *   WEST RED LEVER and EAST BLUE LEVER together to open the monumental Horizon Gate.
+ * - Stage 04 (HORIZON SANCTUARY):
+ *   No puzzle — Blast Door 03 seals behind the player and opens onto an expansive VHOLUME barren landscape
+ *   with a free-roam Horizon Monolith to conclude the pilgrimage whenever ready.
  */
 export type Phase = 'playing' | 'won'
 export type LevelNumber = 1 | 2 | 3 | 4
@@ -26,54 +28,51 @@ export type RobotId =
   | 'l2_bot_b'
   | 'l3_bot_a'
   | 'l3_bot_b'
-  | 'l4_bot_a'
-  | 'l4_bot_b'
 
 export type ObjectId =
-  | 'obj_l1_amber'
-  | 'obj_l1_crimson'
-  | 'obj_l2_amber'
-  | 'obj_l2_crimson'
-  | 'obj_l3_prism'
-  | 'obj_l4_relic_w'
-  | 'obj_l4_relic_e'
+  | 'obj_l1_blue'
+  | 'obj_l1_red'
+  | 'obj_l2_blue'
+  | 'obj_l2_red'
+  | 'obj_l3_red'
+  | 'obj_l3_blue'
 
 export type SocketId =
-  | 'sock_l1_amber'
-  | 'sock_l2_west'
-  | 'sock_l2_east'
-  | 'sock_l3_focus'
-  | 'sock_l4_beacon_w'
-  | 'sock_l4_beacon_e'
+  | 'sock_l1_blue'
+  | 'sock_l2_red'
+  | 'sock_l2_blue'
+  | 'sock_l3_red'
+  | 'sock_l3_blue'
+
+export type PadId = 'pad_l2_red' | 'pad_l2_blue'
+export type BarrierId = 'bar_l2_red' | 'bar_l2_blue'
 
 export type StationId =
   | 'st_l1_lever'
-  | 'st_l2_sync'
-  | 'st_l3_alpha'
-  | 'st_l3_beta'
-  | 'st_l3_gamma'
-  | 'st_l4_obelisk'
+  | 'st_l3_lever_w'
+  | 'st_l3_lever_e'
+  | 'st_horizon_obelisk'
 
-export type PylonId = 'pylon_1' | 'pylon_2' | 'pylon_3'
 export type DoorId = 'door_level_1' | 'door_level_2' | 'door_level_3'
 export type DoorStatus = 'locked' | 'open' | 'sealed_behind'
-export type TeachAction = 'pickup' | 'place' | 'operate'
+export type TeachAction = 'pickup' | 'place' | 'operate' | 'hold'
 
 export type RobotStep = {
   action: TeachAction
-  targetId: ObjectId | SocketId | StationId
+  targetId: ObjectId | SocketId | StationId | PadId
   label: string
 }
 
-export type RobotStatus = 'idle' | 'teaching' | 'running' | 'done' | 'error'
+export type RobotStatus = 'idle' | 'teaching' | 'running' | 'holding' | 'done' | 'error'
 
 export type RobotState = {
   id: RobotId
-  level: LevelNumber
+  level: 1 | 2 | 3
   callsign: 'UNIT-01' | 'UNIT-02'
   steps: RobotStep[]
   status: RobotStatus
   holding: ObjectId | null
+  holdingPad: PadId | null
   lastMessage: string
 }
 
@@ -86,27 +85,55 @@ export type LevelInfo = {
 }
 
 export const LEVELS: Record<LevelNumber, LevelInfo> = {
-  1: { index: 1, code: 'LEVEL 01', name: 'OFFICINE INTAKE', exterior: false, robots: ['l1_bot_a'] },
-  2: { index: 2, code: 'LEVEL 02', name: 'CONCRETE LABYRINTH', exterior: false, robots: ['l2_bot_a', 'l2_bot_b'] },
-  3: { index: 3, code: 'LEVEL 03', name: 'OCULAR OBSERVATORY', exterior: false, robots: ['l3_bot_a', 'l3_bot_b'] },
-  4: { index: 4, code: 'LEVEL 04', name: 'BARREN MONOLITH PLATEAU', exterior: true, robots: ['l4_bot_a', 'l4_bot_b'] },
+  1: { index: 1, code: 'PUZZLE 01', name: 'INTAKE BRIDGE', exterior: false, robots: ['l1_bot_a'] },
+  2: { index: 2, code: 'PUZZLE 02', name: 'CONTAINMENT SPAN', exterior: false, robots: ['l2_bot_a', 'l2_bot_b'] },
+  3: { index: 3, code: 'PUZZLE 03', name: 'SYNCHRONIZED VIADUCT', exterior: false, robots: ['l3_bot_a', 'l3_bot_b'] },
+  4: { index: 4, code: 'HORIZON', name: 'BARREN SANCTUARY', exterior: true, robots: [] },
 }
 
 export const SOCKET_ACCEPT: Record<SocketId, { expected: ObjectId; name: string; expectedName: string }> = {
-  sock_l1_amber: { expected: 'obj_l1_amber', name: 'BLUE SOCKET', expectedName: 'BLUE CORE' },
-  sock_l2_west: { expected: 'obj_l2_crimson', name: 'WEST RED SOCKET', expectedName: 'RED WEIGHT' },
-  sock_l2_east: { expected: 'obj_l2_amber', name: 'EAST BLUE SOCKET', expectedName: 'BLUE CORE' },
-  sock_l3_focus: { expected: 'obj_l3_prism', name: 'CENTRAL PRISM SOCKET', expectedName: 'OCULAR PRISM' },
-  sock_l4_beacon_w: { expected: 'obj_l4_relic_w', name: 'WEST BLUE BEACON', expectedName: 'WEST BLUE RELIC' },
-  sock_l4_beacon_e: { expected: 'obj_l4_relic_e', name: 'EAST RED BEACON', expectedName: 'EAST RED RELIC' },
+  sock_l1_blue: { expected: 'obj_l1_blue', name: 'BLUE SOCKET', expectedName: 'BLUE CORE' },
+  sock_l2_red: { expected: 'obj_l2_red', name: 'WEST RED SOCKET', expectedName: 'RED CORE' },
+  sock_l2_blue: { expected: 'obj_l2_blue', name: 'EAST BLUE SOCKET', expectedName: 'BLUE CORE' },
+  sock_l3_red: { expected: 'obj_l3_red', name: 'WEST RED SOCKET', expectedName: 'RED RELIC' },
+  sock_l3_blue: { expected: 'obj_l3_blue', name: 'EAST BLUE SOCKET', expectedName: 'BLUE RELIC' },
+}
+
+/** Maps each shielded cargo object in Puzzle 02 to the barrier & opposite-side pad holding it open. */
+export const OBJECT_BARRIER: Partial<
+  Record<ObjectId, { barrier: BarrierId; pad: PadId; padName: string; barrierName: string }>
+> = {
+  obj_l2_blue: {
+    barrier: 'bar_l2_red',
+    pad: 'pad_l2_red',
+    padName: 'EAST RED PAD',
+    barrierName: 'WEST RED BARRIER',
+  },
+  obj_l2_red: {
+    barrier: 'bar_l2_blue',
+    pad: 'pad_l2_blue',
+    padName: 'WEST BLUE PAD',
+    barrierName: 'EAST BLUE BARRIER',
+  },
+}
+
+export const BARRIER_PAD: Record<BarrierId, PadId> = {
+  bar_l2_red: 'pad_l2_red',
+  bar_l2_blue: 'pad_l2_blue',
 }
 
 export const LEVEL_EXIT_DOOR: Record<1 | 2 | 3, { door: DoorId; sealBelowZ: number; nextLevel: LevelNumber }> = {
-  1: { door: 'door_level_1', sealBelowZ: -30.6, nextLevel: 2 },
-  2: { door: 'door_level_2', sealBelowZ: -71.6, nextLevel: 3 },
-  3: { door: 'door_level_3', sealBelowZ: -113.2, nextLevel: 4 },
+  1: { door: 'door_level_1', sealBelowZ: -30.5, nextLevel: 2 },
+  2: { door: 'door_level_2', sealBelowZ: -66.5, nextLevel: 3 },
+  3: { door: 'door_level_3', sealBelowZ: -107.0, nextLevel: 4 },
 }
 
+/**
+ * Spring-return duration (seconds) for Puzzle 03's twin synchronized levers (15.6m apart).
+ * At 5.4 m/s, one robot takes ~3.2s to cross between levers (making solo completion impossible),
+ * while two robots dispatched together pull both comfortably within < 1.0s.
+ */
+export const SYNC_LEVER_WINDOW_SEC = 2.2
 export const MAX_ROBOT_STEPS = 4
 
 export type RunState = {
@@ -117,9 +144,12 @@ export type RunState = {
   activeTeachingRobot: RobotId | null
   robots: Record<RobotId, RobotState>
   sockets: Record<SocketId, ObjectId | null>
+  pads: Record<PadId, RobotId | null>
   stations: Record<StationId, boolean>
-  l3Sequence: StationId[]
-  pylons: Record<PylonId, boolean>
+  leverTimers: {
+    st_l3_lever_w: number
+    st_l3_lever_e: number
+  }
   doors: Record<DoorId, DoorStatus>
   levelsSolved: number
   totalLevels: number
@@ -130,8 +160,17 @@ export type RunState = {
   unranked: boolean
 }
 
-function makeRobot(id: RobotId, level: LevelNumber, callsign: 'UNIT-01' | 'UNIT-02'): RobotState {
-  return { id, level, callsign, steps: [], status: 'idle', holding: null, lastMessage: 'AWAITING INSTRUCTION' }
+function makeRobot(id: RobotId, level: 1 | 2 | 3, callsign: 'UNIT-01' | 'UNIT-02'): RobotState {
+  return {
+    id,
+    level,
+    callsign,
+    steps: [],
+    status: 'idle',
+    holding: null,
+    holdingPad: null,
+    lastMessage: 'AWAITING INSTRUCTION',
+  }
 }
 
 export function createRun(unranked = false): RunState {
@@ -147,30 +186,27 @@ export function createRun(unranked = false): RunState {
       l2_bot_b: makeRobot('l2_bot_b', 2, 'UNIT-02'),
       l3_bot_a: makeRobot('l3_bot_a', 3, 'UNIT-01'),
       l3_bot_b: makeRobot('l3_bot_b', 3, 'UNIT-02'),
-      l4_bot_a: makeRobot('l4_bot_a', 4, 'UNIT-01'),
-      l4_bot_b: makeRobot('l4_bot_b', 4, 'UNIT-02'),
     },
     sockets: {
-      sock_l1_amber: null,
-      sock_l2_west: null,
-      sock_l2_east: null,
-      sock_l3_focus: null,
-      sock_l4_beacon_w: null,
-      sock_l4_beacon_e: null,
+      sock_l1_blue: null,
+      sock_l2_red: null,
+      sock_l2_blue: null,
+      sock_l3_red: null,
+      sock_l3_blue: null,
+    },
+    pads: {
+      pad_l2_red: null,
+      pad_l2_blue: null,
     },
     stations: {
       st_l1_lever: false,
-      st_l2_sync: false,
-      st_l3_alpha: false,
-      st_l3_beta: false,
-      st_l3_gamma: false,
-      st_l4_obelisk: false,
+      st_l3_lever_w: false,
+      st_l3_lever_e: false,
+      st_horizon_obelisk: false,
     },
-    l3Sequence: [],
-    pylons: {
-      pylon_1: false,
-      pylon_2: false,
-      pylon_3: false,
+    leverTimers: {
+      st_l3_lever_w: 0,
+      st_l3_lever_e: 0,
     },
     doors: {
       door_level_1: 'locked',
@@ -178,7 +214,7 @@ export function createRun(unranked = false): RunState {
       door_level_3: 'locked',
     },
     levelsSolved: 0,
-    totalLevels: 4,
+    totalLevels: 3,
     interactions: 0,
     winksUsed: 0,
     lessonsTaught: 0,
@@ -187,9 +223,24 @@ export function createRun(unranked = false): RunState {
   }
 }
 
+export function isBarrierOpen(run: RunState, barrierId: BarrierId): boolean {
+  const padId = BARRIER_PAD[barrierId]
+  return run.pads[padId] !== null
+}
+
+export function isObjectAccessible(run: RunState, objectId: ObjectId): boolean {
+  const req = OBJECT_BARRIER[objectId]
+  if (!req) return true
+  return isBarrierOpen(run, req.barrier)
+}
+
+export function areL3LeversArmed(run: RunState): boolean {
+  return run.sockets.sock_l3_red === 'obj_l3_red' && run.sockets.sock_l3_blue === 'obj_l3_blue'
+}
+
 export function exteriorBlendForZ(z: number): number {
-  const start = -104
-  const end = -124
+  const start = -98
+  const end = -120
   if (z >= start) return 0
   if (z <= end) return 1
   return (start - z) / (start - end)
@@ -199,12 +250,23 @@ export function recomputeScore(run: RunState): void {
   const solvedCount =
     (run.doors.door_level_1 !== 'locked' ? 1 : 0) +
     (run.doors.door_level_2 !== 'locked' ? 1 : 0) +
-    (run.doors.door_level_3 !== 'locked' ? 1 : 0) +
-    (run.stations.st_l4_obelisk ? 1 : 0)
+    (run.doors.door_level_3 !== 'locked' ? 1 : 0)
   run.levelsSolved = solvedCount
-  const base = solvedCount * 500 + run.lessonsTaught * 60 + run.interactions * 25
+  const base = solvedCount * 650 + run.lessonsTaught * 60 + run.interactions * 25
   const speedBonus = run.phase === 'won' ? Math.max(0, Math.round(900 - run.elapsed * 2)) : 0
   run.score = base + speedBonus
+}
+
+/** Release any pressure pad currently held by `robotId` (called when that robot departs). */
+export function releaseRobotPad(run: RunState, robotId: RobotId): PadId | null {
+  const bot = run.robots[robotId]
+  if (!bot || !bot.holdingPad) return null
+  const padId = bot.holdingPad
+  bot.holdingPad = null
+  if (run.pads[padId] === robotId) {
+    run.pads[padId] = null
+  }
+  return padId
 }
 
 /** Enter Teach Mode for a robot in the current level. */
@@ -214,14 +276,14 @@ export function startTeachingRobot(run: RunState, robotId: RobotId, viaWink = fa
 
   if (run.activeTeachingRobot && run.activeTeachingRobot !== robotId) {
     const prev = run.robots[run.activeTeachingRobot]
-    if (prev.status === 'teaching') prev.status = 'idle'
+    if (prev.status === 'teaching') prev.status = prev.holdingPad ? 'holding' : 'idle'
   }
 
-  if (bot.status === 'done' || bot.status === 'error') {
+  if (bot.status === 'done' || bot.status === 'error' || bot.status === 'holding') {
     bot.steps = []
   }
   bot.status = 'teaching'
-  bot.lastMessage = 'LISTENING — SHOW OBJECTS & STATIONS'
+  bot.lastMessage = 'LISTENING — SHOW PADS, CORES, SOCKETS OR LEVERS'
   run.activeTeachingRobot = robotId
   run.interactions += 1
   if (viaWink) run.winksUsed += 1
@@ -258,8 +320,8 @@ export function clearRobotProgram(run: RunState, robotId: RobotId): void {
   const bot = run.robots[robotId]
   if (!bot || bot.status === 'running') return
   bot.steps = []
-  bot.status = run.activeTeachingRobot === robotId ? 'teaching' : 'idle'
-  bot.lastMessage = 'SEQUENCE CLEARED'
+  bot.status = run.activeTeachingRobot === robotId ? 'teaching' : bot.holdingPad ? 'holding' : 'idle'
+  bot.lastMessage = bot.holdingPad ? 'HOLDING PAD — STEPS CLEARED' : 'SEQUENCE CLEARED'
 }
 
 export type StepEffectOutcome = {
@@ -267,6 +329,7 @@ export type StepEffectOutcome = {
   message: string
   pickedUp?: ObjectId
   placed?: { objectId: ObjectId; socketId: SocketId }
+  heldPad?: PadId
   rejectedObject?: ObjectId
   openedDoor?: DoorId
   solvedLevel?: LevelNumber
@@ -279,8 +342,38 @@ export function applyRobotStepEffect(run: RunState, robotId: RobotId, step: Robo
   const bot = run.robots[robotId]
   if (!bot) return { ok: false, message: 'UNKNOWN AUTOMATON' }
 
+  if (step.action === 'hold') {
+    const padId = step.targetId as PadId
+    const occupier = run.pads[padId]
+    if (occupier && occupier !== robotId) {
+      bot.status = 'error'
+      bot.lastMessage = 'PAD ALREADY OCCUPIED BY PARTNER'
+      return { ok: false, message: `${bot.callsign}: PAD ALREADY HELD BY ${run.robots[occupier].callsign}` }
+    }
+    releaseRobotPad(run, robotId)
+    run.pads[padId] = robotId
+    bot.holdingPad = padId
+    bot.status = 'holding'
+    bot.lastMessage = `HOLDING ${step.label.replace(/^HOLD /, '')}`
+    recomputeScore(run)
+    return {
+      ok: true,
+      message: `${bot.callsign}: HOLDING ${step.label.replace(/^HOLD /, '')} — BARRIER LOWERED`,
+      heldPad: padId,
+    }
+  }
+
   if (step.action === 'pickup') {
     const objId = step.targetId as ObjectId
+    const req = OBJECT_BARRIER[objId]
+    if (req && !isBarrierOpen(run, req.barrier)) {
+      bot.status = 'error'
+      bot.lastMessage = `BLOCKED — PARTNER MUST HOLD ${req.padName}`
+      return {
+        ok: false,
+        message: `${bot.callsign}: ${req.barrierName} SEALED — HAVE OTHER UNIT HOLD ${req.padName}`,
+      }
+    }
     if (bot.holding && bot.holding !== objId) {
       bot.status = 'error'
       bot.lastMessage = 'CLAW FULL — PLACE OBJECT FIRST'
@@ -313,7 +406,7 @@ export function applyRobotStepEffect(run: RunState, robotId: RobotId, step: Robo
       bot.lastMessage = `REJECTED — NEEDS ${spec.expectedName}`
       return {
         ok: false,
-        message: `${bot.callsign}: WRONG OBJECT — ${spec.name} REQUIRES ${spec.expectedName}`,
+        message: `${bot.callsign}: WRONG COLOR — ${spec.name} REQUIRES ${spec.expectedName}`,
         rejectedObject: carried,
       }
     }
@@ -323,54 +416,70 @@ export function applyRobotStepEffect(run: RunState, robotId: RobotId, step: Robo
     recomputeScore(run)
     return {
       ok: true,
-      message: `${bot.callsign}: ${spec.name} ENERGIZED`,
+      message: doorCheck.openedDoor
+        ? `${spec.name} ENERGIZED — BLAST DOOR OPEN`
+        : `${bot.callsign}: ${spec.name} ENERGIZED`,
       placed: { objectId: carried, socketId },
       openedDoor: doorCheck.openedDoor,
       solvedLevel: doorCheck.solvedLevel,
     }
   }
 
+  // Operate station (Puzzle 01 gate lever or Puzzle 03 twin synchronized levers)
   const stId = step.targetId as StationId
   if (stId === 'st_l1_lever') {
-    if (run.sockets.sock_l1_amber !== 'obj_l1_amber') {
+    if (run.sockets.sock_l1_blue !== 'obj_l1_blue') {
       bot.status = 'error'
-      bot.lastMessage = 'LEVER UNPOWERED — FILL AMBER SOCKET FIRST'
-      return { ok: false, message: `${bot.callsign}: PLACE AMBER CORE IN SOCKET BEFORE PULLING LEVER` }
+      bot.lastMessage = 'LEVER UNPOWERED — FILL BLUE SOCKET FIRST'
+      return { ok: false, message: `${bot.callsign}: PLACE BLUE CORE IN BLUE SOCKET BEFORE PULLING LEVER` }
     }
     run.stations.st_l1_lever = true
-  } else if (stId === 'st_l2_sync') {
-    run.stations.st_l2_sync = true
-  } else if (stId === 'st_l3_alpha' || stId === 'st_l3_beta' || stId === 'st_l3_gamma') {
-    const expectedOrder: StationId[] = ['st_l3_alpha', 'st_l3_beta', 'st_l3_gamma']
-    const expectedNext = expectedOrder[run.l3Sequence.length]
-    if (stId !== expectedNext) {
-      run.l3Sequence = []
-      run.stations.st_l3_alpha = false
-      run.stations.st_l3_beta = false
-      run.stations.st_l3_gamma = false
-      bot.status = 'error'
-      bot.lastMessage = 'WRONG RELAY ORDER (ALPHA -> BETA -> GAMMA)'
-      return { ok: false, message: `${bot.callsign}: RELAY ORDER MISMATCH — TEACH ALPHA -> BETA -> GAMMA` }
+    bot.lastMessage = 'PULLED GATE RELEASE LEVER'
+    const doorCheck = evaluateLevelCompletion(run)
+    recomputeScore(run)
+    return {
+      ok: true,
+      message: doorCheck.openedDoor ? 'DOOR 01 UNSEALED — PROCEED TO PUZZLE 02' : `${bot.callsign}: GATE LEVER PULLED`,
+      openedDoor: doorCheck.openedDoor,
+      solvedLevel: doorCheck.solvedLevel,
     }
-    run.l3Sequence.push(stId)
-    run.stations[stId] = true
   }
 
-  bot.lastMessage = `OPERATED ${step.label.replace(/^(PULL|PRESS|OPERATE) /, '')}`
-  const doorCheck = evaluateLevelCompletion(run)
-  recomputeScore(run)
-  return {
-    ok: true,
-    message: doorCheck.openedDoor ? 'BLAST GATE UNSEALED — PROCEED TO NEXT LEVEL' : `${bot.callsign}: ${step.label} COMPLETE`,
-    openedDoor: doorCheck.openedDoor,
-    solvedLevel: doorCheck.solvedLevel,
+  if (stId === 'st_l3_lever_w' || stId === 'st_l3_lever_e') {
+    if (!areL3LeversArmed(run)) {
+      bot.status = 'error'
+      bot.lastMessage = 'UNPOWERED — FILL RED & BLUE SOCKETS FIRST'
+      return {
+        ok: false,
+        message: `${bot.callsign}: PLACE BOTH RED & BLUE RELICS IN MATCHING SOCKETS FIRST`,
+      }
+    }
+    run.stations[stId] = true
+    run.leverTimers[stId] = SYNC_LEVER_WINDOW_SEC
+    const doorCheck = evaluateLevelCompletion(run)
+    if (doorCheck.openedDoor) {
+      run.leverTimers.st_l3_lever_w = 0
+      run.leverTimers.st_l3_lever_e = 0
+    }
+    bot.lastMessage = doorCheck.openedDoor ? 'SYNC LOCKED — HORIZON GATE OPEN' : 'PULLED SYNC LEVER (2.2s WINDOW)'
+    recomputeScore(run)
+    return {
+      ok: true,
+      message: doorCheck.openedDoor
+        ? 'BOTH SYNC LEVERS LATCHED — HORIZON GATE OPEN'
+        : `${bot.callsign}: LEVER PULLED — PARTNER MUST PULL OPPOSITE LEVER WITHIN 2.2s`,
+      openedDoor: doorCheck.openedDoor,
+      solvedLevel: doorCheck.solvedLevel,
+    }
   }
+
+  return { ok: true, message: `${bot.callsign}: ${step.label} COMPLETE` }
 }
 
 function evaluateLevelCompletion(run: RunState): { openedDoor?: DoorId; solvedLevel?: LevelNumber } {
   if (
     run.doors.door_level_1 === 'locked' &&
-    run.sockets.sock_l1_amber === 'obj_l1_amber' &&
+    run.sockets.sock_l1_blue === 'obj_l1_blue' &&
     run.stations.st_l1_lever
   ) {
     run.doors.door_level_1 = 'open'
@@ -378,19 +487,17 @@ function evaluateLevelCompletion(run: RunState): { openedDoor?: DoorId; solvedLe
   }
   if (
     run.doors.door_level_2 === 'locked' &&
-    run.sockets.sock_l2_west === 'obj_l2_crimson' &&
-    run.sockets.sock_l2_east === 'obj_l2_amber' &&
-    run.stations.st_l2_sync
+    run.sockets.sock_l2_red === 'obj_l2_red' &&
+    run.sockets.sock_l2_blue === 'obj_l2_blue'
   ) {
     run.doors.door_level_2 = 'open'
     return { openedDoor: 'door_level_2', solvedLevel: 2 }
   }
   if (
     run.doors.door_level_3 === 'locked' &&
-    run.sockets.sock_l3_focus === 'obj_l3_prism' &&
-    run.stations.st_l3_alpha &&
-    run.stations.st_l3_beta &&
-    run.stations.st_l3_gamma
+    areL3LeversArmed(run) &&
+    run.stations.st_l3_lever_w &&
+    run.stations.st_l3_lever_e
   ) {
     run.doors.door_level_3 = 'open'
     return { openedDoor: 'door_level_3', solvedLevel: 3 }
@@ -398,23 +505,15 @@ function evaluateLevelCompletion(run: RunState): { openedDoor?: DoorId; solvedLe
   return {}
 }
 
+/** In Stage 04 (VHOLUME Barren Sanctuary), the Horizon Monolith is always ready whenever the player approaches. */
 export function isObeliskUnlocked(run: RunState): boolean {
-  return run.sockets.sock_l4_beacon_w === 'obj_l4_relic_w' && run.sockets.sock_l4_beacon_e === 'obj_l4_relic_e'
-}
-
-export function activatePylon(run: RunState, id: PylonId, viaWink = false): boolean {
-  if (run.pylons[id]) return false
-  run.pylons[id] = true
-  run.interactions += 1
-  if (viaWink) run.winksUsed += 1
-  recomputeScore(run)
-  return true
+  return run.level === 4 || run.doors.door_level_3 !== 'locked'
 }
 
 export function activateObelisk(run: RunState, viaWink = false): { ok: boolean; reason?: 'locked' | 'done' } {
-  if (run.stations.st_l4_obelisk) return { ok: false, reason: 'done' }
+  if (run.stations.st_horizon_obelisk) return { ok: false, reason: 'done' }
   if (!isObeliskUnlocked(run)) return { ok: false, reason: 'locked' }
-  run.stations.st_l4_obelisk = true
+  run.stations.st_horizon_obelisk = true
   run.phase = 'won'
   run.interactions += 1
   if (viaWink) run.winksUsed += 1
@@ -424,7 +523,7 @@ export function activateObelisk(run: RunState, viaWink = false): { ok: boolean; 
 
 /**
  * When the current level's exit door is open and the player crosses into the next level,
- * the blast door closes and seals behind them, and the next level begins!
+ * the blast door closes and seals behind them, and the next level begins.
  */
 export function checkLevelTransition(
   run: RunState,
@@ -441,39 +540,60 @@ export function checkLevelTransition(
   return { transitioned: false }
 }
 
-export function tickRun(run: RunState, dt: number, movedMeters: number): void {
-  if (run.phase !== 'playing') return
+/** Advance elapsed clock, distance walked, and Puzzle 03 synchronized lever spring-return timers. */
+export function tickRun(run: RunState, dt: number, movedMeters: number): { expiredLevers: ('st_l3_lever_w' | 'st_l3_lever_e')[] } {
+  const expiredLevers: ('st_l3_lever_w' | 'st_l3_lever_e')[] = []
+  if (run.phase !== 'playing') return { expiredLevers }
   run.elapsed += dt
   run.distanceWalked += movedMeters
+
+  if (run.doors.door_level_3 === 'locked') {
+    for (const id of ['st_l3_lever_w', 'st_l3_lever_e'] as const) {
+      if (run.stations[id] && run.leverTimers[id] > 0) {
+        run.leverTimers[id] = Math.max(0, run.leverTimers[id] - dt)
+        if (run.leverTimers[id] <= 0) {
+          run.stations[id] = false
+          expiredLevers.push(id)
+        }
+      }
+    }
+  }
+  return { expiredLevers }
 }
 
 export function currentObjective(run: RunState): string {
-  if (run.phase === 'won') return 'MINISTRY OBELISK AWAKENED — PILGRIMAGE COMPLETE'
+  if (run.phase === 'won') return 'HORIZON MONOLITH AWAKENED — PILGRIMAGE COMPLETE'
 
   if (run.activeTeachingRobot) {
     const bot = run.robots[run.activeTeachingRobot]
     if (bot.steps.length === 0) {
-      return `TEACHING ${bot.callsign}: WINK OBJECTS, SOCKETS OR LEVERS TO SHOW ACTIONS`
+      return `TEACHING ${bot.callsign}: WINK PADS, CORES, SOCKETS OR LEVERS`
     }
-    return `TEACHING ${bot.callsign} (${bot.steps.length}/${MAX_ROBOT_STEPS}): SHOW MORE OR WINK ${bot.callsign} / [R] TO RUN`
+    return `TEACHING ${bot.callsign} (${bot.steps.length}/${MAX_ROBOT_STEPS}): SHOW MORE OR PRESS [R] / WINK ROBOT TO RUN`
   }
 
   if (run.level === 1) {
-    if (run.doors.door_level_1 === 'open') return 'DOOR 01 OPEN — WALK THROUGH INTO LEVEL 02'
+    if (run.doors.door_level_1 === 'open') return 'DOOR 01 OPEN — WALK THROUGH TO PUZZLE 02'
     return 'TEACH UNIT-01: BLUE CORE -> BLUE SOCKET -> GATE LEVER'
   }
   if (run.level === 2) {
-    if (run.doors.door_level_2 === 'open') return 'DOOR 02 OPEN — WALK THROUGH INTO LEVEL 03'
-    return 'TEACH UNIT-01 & UNIT-02: SORT BLUE & RED CORES + PULL SYNC LEVER'
+    if (run.doors.door_level_2 === 'open') return 'DOOR 02 OPEN — WALK THROUGH TO PUZZLE 03'
+    if (run.sockets.sock_l2_blue && !run.sockets.sock_l2_red) {
+      return 'BLUE CORE SET — HOLD WEST BLUE PAD WHILE PARTNER DELIVERS RED CORE -> WEST RED SOCKET'
+    }
+    if (run.sockets.sock_l2_red && !run.sockets.sock_l2_blue) {
+      return 'RED CORE SET — HOLD EAST RED PAD WHILE PARTNER DELIVERS BLUE CORE -> EAST BLUE SOCKET'
+    }
+    return 'HOLD OPPOSITE PADS TO LOWER BARRIERS & DELIVER BLUE + RED CORES TO MATCHING SOCKETS'
   }
   if (run.level === 3) {
-    if (run.doors.door_level_3 === 'open') return 'EXTERIOR GATE OPEN — STEP OUT ONTO THE BARREN PLATEAU'
-    return 'TEACH UNIT-01 (PRISM -> FOCUS SOCKET) & UNIT-02 (ALPHA -> BETA -> GAMMA)'
+    if (run.doors.door_level_3 === 'open') return 'HORIZON GATE OPEN — STEP OUT INTO THE VHOLUME LANDSCAPE'
+    if (areL3LeversArmed(run)) {
+      return 'SOCKETS ENERGIZED — DISPATCH BOTH UNITS TO PULL RED & BLUE LEVERS TOGETHER'
+    }
+    return 'SORT RED & BLUE RELICS TO MATCHING SOCKETS, THEN PULL BOTH LEVERS SIMULTANEOUSLY'
   }
-  if (!isObeliskUnlocked(run)) {
-    return 'TEACH UNIT-01 & UNIT-02: PLACE BLUE & RED RELICS ON MATCHING BEACONS'
-  }
-  return 'APPROACH THE MINISTRY OBELISK & WINK RIGHT EYE TO AWAKEN'
+  return 'EXPLORE THE VHOLUME LANDSCAPE — APPROACH & WINK THE HORIZON MONOLITH WHEN READY'
 }
 
 export function formatClock(seconds: number): string {

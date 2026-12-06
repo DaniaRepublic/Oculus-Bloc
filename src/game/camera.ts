@@ -73,8 +73,8 @@ export class FirstPersonCamera {
       this.cam.updateProjectionMatrix()
     }
     const sway = Math.sin(time * 0.16)
-    this.cam.position.set(sway * 2.2, 4.4 + Math.sin(time * 0.24) * 0.35, 3.2)
-    this.cam.lookAt(sway * 0.6, 5.2, -26)
+    this.cam.position.set(sway * 2.6, 4.2 + Math.sin(time * 0.24) * 0.3, 3.4)
+    this.cam.lookAt(sway * 1.4, 3.3, -27)
   }
 
   forward(out = this.dir): THREE.Vector3 {

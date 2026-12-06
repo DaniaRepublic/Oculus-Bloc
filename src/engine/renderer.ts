@@ -72,7 +72,7 @@ export class Renderer {
     this.gl = new THREE.WebGLRenderer({ canvas, antialias: this.preset.antialias, powerPreference: 'high-performance' })
     this.gl.outputColorSpace = THREE.SRGBColorSpace
     this.gl.toneMapping = THREE.ACESFilmicToneMapping
-    this.gl.toneMappingExposure = 1.02
+    this.gl.toneMappingExposure = 1.04
     this.gl.shadowMap.type = THREE.PCFSoftShadowMap
     this.applyQuality(quality)
     window.addEventListener('resize', () => this.resize())
@@ -106,7 +106,7 @@ export class Renderer {
     this.sanitize = new ShaderPass(HdrSanitizeShader)
     this.composer.addPass(this.sanitize)
     // Restrained austere bloom: only warm sodium slits and municipal signage accents bloom softly.
-    this.bloom = new UnrealBloomPass(size, 0.24, 0.28, 1.15)
+    this.bloom = new UnrealBloomPass(size, 0.18, 0.24, 1.28)
     this.composer.addPass(this.bloom)
     this.composer.addPass(new OutputPass())
     this.composer.setSize(size.x, size.y)
